@@ -32,6 +32,8 @@ interface PhoneOps {
     fun talk(): String? = NOT_READY
     fun openSettings(page: String): String? = NOT_READY
     fun showDigest(): String? = NOT_READY
+    /** Minutes over the last 7 days for the apps used most, as (label, minutes). Null when Usage access is off. Shown on the phone, never sent anywhere. */
+    fun weekUsage(): List<Pair<String, Int>>? = null
     fun widgetNames(): List<String> = emptyList()
     fun makeWidget(ask: String): String? = NOT_READY
     fun putWidgetOnHome(name: String): String? = NOT_READY

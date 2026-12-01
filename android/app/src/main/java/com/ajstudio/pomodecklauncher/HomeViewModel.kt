@@ -1315,7 +1315,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private fun startLive() {
         speaker?.stop()
         voice?.stop(com.ajstudio.pomodecklauncher.domain.StopReason.REPLACED)
-        val s = VoiceSession { stopLive(com.ajstudio.pomodecklauncher.domain.StopReason.SERVER_END) }
+        val s = VoiceSession(liveTools) { stopLive(com.ajstudio.pomodecklauncher.domain.StopReason.SERVER_END) }
         voice = s
         // The foreground microphone service keeps the session alive when the launcher is covered. Started first, from the visible launcher.
         keepAlive = com.ajstudio.pomodecklauncher.voice.LiveVoiceService.start(ctx)
@@ -1328,6 +1328,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             refreshDeck()
         }
     }
+
+    /** Set by MainActivity: the tools the Live voice may call (the chat's tools, same Confirm gate). Null means the voice only talks. */
+    var liveTools: com.ajstudio.pomodecklauncher.voice.LiveTools? = null
 
     /** True while the foreground microphone service holds the session open. */
     private var keepAlive = false

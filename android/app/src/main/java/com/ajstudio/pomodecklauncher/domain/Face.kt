@@ -83,6 +83,8 @@ object FaceSignal {
     val mouth = MutableStateFlow(Visemes.REST)
     val talking = MutableStateFlow(false)
     val listening = MutableStateFlow(false)
+    /** What Pomo is doing while a Live voice tool runs ("Opening Clock"), or null. Shown in the listening pill. */
+    val doing = MutableStateFlow<String?>(null)
     /** The phone's voice is reading a reply: it owns [mouth], so typed text does not drive it. */
     val voiceOn = MutableStateFlow(false)
     /** A reply is being shown. The original face has no mouth, so it only sways gently while this is true. */

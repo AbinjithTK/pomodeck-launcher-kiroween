@@ -25,6 +25,7 @@ class PomoApp : Application() {
             // Firebase console > App Check > Manage debug tokens. Accepted for submissions.
             Firebase.appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
             HybridAi.configured = true
+            HybridAi.appContext = applicationContext
             // Routing values from Remote Config, fetched once in the background. Defaults apply until then.
             com.ajstudio.pomodecklauncher.ai.AiConfig.start()
             if (com.ajstudio.pomodecklauncher.ai.AiDiag.on) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {

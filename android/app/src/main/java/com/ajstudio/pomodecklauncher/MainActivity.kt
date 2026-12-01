@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity() {
                 vm.onPause = { app, r -> pause = app to r }
                 vm.onReplayIntro = { deckOpen = false; obVm.replay() }
                 chatVm.onOpenInsight = { insightOpen = true }
+                vm.liveTools = chatVm.liveTools()
+                chatVm.onLiveCard = { tid -> runOnUiThread { chatVm.startThread = tid; chatOpen = true } }
                 chatVm.hooks = object : com.ajstudio.pomodecklauncher.chat.HomeHooks {
                     private fun ui(b: () -> Unit) = runOnUiThread(b)
                     override fun reload() = ui { vm.reloadFromStore() }
@@ -115,7 +117,7 @@ class MainActivity : ComponentActivity() {
                 vm.onStartWidget = { words -> widgetsVm.startAddWith(words) }
                 // The bubble's quick chat uses the chat's lanes. A web search is answered in place, never opened in a browser.
                 vm.quickAsker = { q, done -> chatVm.panelMode = true; chatVm.panelAsk(q) { tid, last -> chatVm.panelMode = false; done(tid, last) } }
-                onDispose { vm.onReplayIntro = null; openDeck = null; vm.onOpenThread = null; vm.onStartWidget = null; vm.quickAsker = null; openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null; chatVm.hooks = null }
+                onDispose { vm.onReplayIntro = null; openDeck = null; vm.onOpenThread = null; vm.onStartWidget = null; vm.quickAsker = null; openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null; chatVm.hooks = null; chatVm.onLiveCard = null; vm.liveTools = null }
             }
             // A launcher has nowhere to go "back" to; Back just closes Pomo's bubble.
             BackHandler(enabled = !deckOpen && !chatOpen && !insightOpen && pause == null) {

@@ -457,7 +457,8 @@ fun PomoLayer(
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("Stop", color = TextMain, style = PomoText.BodyStrong)
-                    Text("Listening", color = Green, style = PomoText.Small)
+                    val doing by FaceSignal.doing.collectAsState()
+                    Text(doing ?: "Listening", color = Green, style = PomoText.Small, maxLines = 1)
                 }
             }
         }

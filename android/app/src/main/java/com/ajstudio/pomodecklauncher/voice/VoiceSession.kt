@@ -31,7 +31,11 @@ import com.google.firebase.ai.type.liveGenerationConfig
  * output transcript pieces (same visemes as the phone voice), not the loudness. Upgrade: tap the AudioTrack.
  */
 @OptIn(PublicPreviewAPI::class)
-class VoiceSession(private val onEnded: (String?) -> Unit) {
+/** The Live voice's tools: the declarations the model sees, and the phone-side handler that runs one call and gives back only a status word. */
+class LiveTools(val declarations: List<com.google.firebase.ai.type.FunctionDeclaration>, val handle: (com.ajstudio.pomodecklauncher.chat.ToolCall) -> com.ajstudio.pomodecklauncher.chat.FnResult)
+
+@OptIn(PublicPreviewAPI::class)
+class VoiceSession(private val tools: LiveTools? = null, private val onEnded: (String?) -> Unit) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val driver = MouthDriver(scope)
     @Volatile private var session: LiveSession? = null
@@ -50,11 +54,23 @@ class VoiceSession(private val onEnded: (String?) -> Unit) {
                     responseModality = ResponseModality.AUDIO
                     outputAudioTranscription = AudioTranscriptionConfig()
                 },
-                systemInstruction = content { text(LivePrompt.TEXT) },
+                tools = tools?.let { listOf(com.google.firebase.ai.type.Tool.functionDeclarations(it.declarations)) },
+                systemInstruction = content { text(LivePrompt.TEXT + (if (tools != null) com.ajstudio.pomodecklauncher.chat.LiveAgent.INSTRUCTIONS else "")) },
             )
             val s = model.connect()
             session = s
             s.startAudioConversation(liveAudioConversationConfig {
+                tools?.let { t ->
+                    functionCallHandler = { fc ->
+                        val args = fc.args.mapValues { (_, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v.toString() }
+                        com.ajstudio.pomodecklauncher.ai.AiDiag.d { "live tool: " + fc.name + " args=" + args.keys }
+                        val r = t.handle(com.ajstudio.pomodecklauncher.chat.ToolCall(fc.name, args))
+                        com.ajstudio.pomodecklauncher.ai.AiDiag.d { "live tool result: " + r.tool + " " + r.json }
+                        com.google.firebase.ai.type.FunctionResponsePart(r.tool, kotlinx.serialization.json.buildJsonObject {
+                            r.json.forEach { (k, v) -> put(k, if (v is Int) kotlinx.serialization.json.JsonPrimitive(v) else kotlinx.serialization.json.JsonPrimitive(v.toString())) }
+                        })
+                    }
+                }
                 transcriptHandler = { _, out -> out?.text?.takeIf { it.isNotBlank() }?.let { driver.say(it) } }
                 goAwayHandler = { stop(StopReason.SERVER_END); onEnded(null) }
             })

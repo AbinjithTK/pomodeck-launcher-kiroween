@@ -47,6 +47,8 @@ data class AiReply(
 @OptIn(PublicPreviewAPI::class)
 object HybridAi {
     @Volatile var configured = false
+    /** The application context, for diagnosis builds only (the probe builds widgets with it). */
+    @Volatile var appContext: android.content.Context? = null
 
     private val model: GenerativeModel by lazy {
         Firebase.ai(backend = GenerativeBackend.googleAI())
@@ -192,15 +194,19 @@ object HybridAi {
      * Cloud only. The caller runs [com.ajstudio.pomodecklauncher.chat.AgentLoop] on it. Null when the cloud is off for chat.
      * Declarations are static text (names, descriptions, argument names and fixed choices): no apps, no usage.
      */
-    fun cloudAgent(prompt: String, registry: ToolRegistry, panelMode: Boolean): AgentModel? {
-        if (!configured || !AiConfig.routing.allows(Job.CHAT)) return null
-        val decls = registry.tools.filter { !(panelMode && it.name == "search") }.map { t ->
+    /** The function declarations for chat and for the Live voice: names, descriptions, argument names and fixed choices. Static text, no apps, no usage. */
+    fun declarations(registry: ToolRegistry, excludeSearch: Boolean = false): List<FunctionDeclaration> =
+        registry.tools.filter { !(excludeSearch && it.name == "search") }.map { t ->
             FunctionDeclaration(
                 t.name, t.description,
                 t.params.associate { p -> p.name to (if (p.choices.isEmpty()) Schema.string(p.desc) else Schema.enumeration(p.choices, p.desc)) },
                 t.params.filter { !it.required }.map { it.name },
             )
         }
+
+    fun cloudAgent(prompt: String, registry: ToolRegistry, panelMode: Boolean): AgentModel? {
+        if (!configured || !AiConfig.routing.allows(Job.CHAT)) return null
+        val decls = declarations(registry, excludeSearch = panelMode)
         val m = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
             modelName = AiConfig.routing.cloudModel,
             tools = listOf(Tool.functionDeclarations(decls)),
@@ -263,6 +269,7 @@ object HybridAi {
             AiDiag.d { "probe: live connect ok model=${com.ajstudio.pomodecklauncher.BuildConfig.LIVE_MODEL}" }
             runCatching { s.close() }
         } catch (e: Exception) { AiDiag.d { "probe: live connect FAILED model=${com.ajstudio.pomodecklauncher.BuildConfig.LIVE_MODEL} " + AiDiag.why(e) } }
+        try { appContext?.let { com.ajstudio.pomodecklauncher.widget.smart.SmartDiag.run(it) } } catch (e: Exception) { AiDiag.d { "smartdiag FAILED " + AiDiag.why(e) } }
         try { com.ajstudio.pomodecklauncher.chat.AgentDiag.run() } catch (e: Exception) { AiDiag.d { "agentdiag FAILED " + AiDiag.why(e) } }
     }
 

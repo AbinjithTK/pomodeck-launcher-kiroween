@@ -66,6 +66,16 @@ object AgentTools {
             }),
     )
 
+    private val usageTools = listOf(
+        Fn("usage_week", "Show the person their screen time for the last 7 days as a card on the phone, for questions like how was my week. You are told only how many apps were listed.", emptyList(), false,
+            cloud = { e, _, _ -> val w = e.phone.weekUsage(); if (w == null) CloudResult("not_available") else CloudResult("shown_to_user", w.size) },
+            act = { e, _, c ->
+                val w = e.phone.weekUsage()
+                if (w == null) said("I can only see screen time with Usage access. You can turn it on in Settings.", c, false)
+                else ToolResult("This week", Cards.usage(w.map { (it.first to "") to it.second }, if (w.isEmpty()) listOf("Nothing to show yet.") else emptyList(), c, "Screen time, last 7 days"))
+            }),
+    )
+
     private val lookTools = listOf(
         Fn("set_clock_or_date", "Show or hide the big clock or the date line on the first page.",
             listOf(Param("part", "clock or date", choices = listOf("clock", "date")), Param("visible", "on to show, off to hide", choices = ON_OFF)), true, "Apply",
@@ -161,5 +171,5 @@ object AgentTools {
 
     private fun chip(c: String?) = c?.let { Cards.chipOnly(it) }
 
-    val all: List<Tool> = appTools + lookTools + switchTools + widgetTools + connectionTools
+    val all: List<Tool> = appTools + usageTools + lookTools + switchTools + widgetTools + connectionTools
 }

@@ -9,6 +9,12 @@ import com.ajstudio.pomodecklauncher.actions.ActionRunner
 import com.ajstudio.pomodecklauncher.actions.LocalParser
 import com.ajstudio.pomodecklauncher.agents.AgentRunner
 import com.ajstudio.pomodecklauncher.ai.AiDiag
+import com.ajstudio.pomodecklauncher.widget.connector.WidgetRefresh
+import com.ajstudio.pomodecklauncher.widget.smart.CatalogueSelect
+import com.ajstudio.pomodecklauncher.widget.smart.PlaceText
+import com.ajstudio.pomodecklauncher.widget.smart.SmartBuild
+import com.ajstudio.pomodecklauncher.widget.smart.SmartResult
+import com.ajstudio.pomodecklauncher.widget.smart.SmartRuntime
 import com.ajstudio.pomodecklauncher.ai.CloudFail
 import com.ajstudio.pomodecklauncher.ai.HybridAi
 import com.ajstudio.pomodecklauncher.ai.Job
@@ -419,10 +425,81 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
             activeWid = wid
             return post(tid, "pomo", "Here is your ${m.id.title.lowercase()}.", Cards.widget(wid, LOCAL_CHIP))
         }
+        if (smartStart(tid, text)) return
         val now = System.currentTimeMillis()
         if (!DailyCap.allowed(DailyCap.used(store::meta, now), AiConfig.build.dailyCap)) return post(tid, "pomo", BuildCopy.line(BuildFail.DAILY), templatesCard(text, ""))
         val ask = WidgetPrompts.cleanAsk(text)
         post(tid, "pomo", SEND_BUILD, Cards.widgetSend("build", "", ask, SEND_BUILD, "\"$ask\"\nSends these words and the widget size. Nothing else."))
+    }
+
+    // --- Widgets built from live data (store entries + a real test call + a live check) ---
+
+    /** A widget ask that needs a city and has none: the words wait here for the person's one-line answer. */
+    private class PendingCity(val tid: Long, val ask: String)
+    @Volatile private var pendingCity: PendingCity? = null
+
+    private fun smartCatalogue() = com.ajstudio.pomodecklauncher.widget.smart.SmartRuntime.catalogue(ctx)
+
+    /**
+     * True when the ask names data the store has (weather, exchange rates and so on): it is handled here, with one yes from the person.
+     * The yes covers what is sent (their words and the shape of each answer) and the connections that get added (none needs a key).
+     */
+    private suspend fun smartStart(tid: Long, ask: String, cityNow: String? = null): Boolean {
+        val entries = CatalogueSelect.pick(ask, smartCatalogue())
+        if (entries.isEmpty()) return false
+        entries.firstOrNull { it.keyNeeded }?.let {
+            post(tid, "pomo", "${it.name} needs a key. Add it from the Store, then ask again. The key stays on this phone.", Cards.chipOnly(LOCAL_CHIP))
+            return true
+        }
+        var city = ""
+        if (entries.any { CatalogueSelect.needsPlace(it) }) {
+            city = cityNow ?: PlaceText.fromAsk(ask) ?: withContext(Dispatchers.IO) { PlaceText.fromFacts(store.all().map { it.text }) }.orEmpty()
+            if (city.isBlank()) {
+                pendingCity = PendingCity(tid, ask)
+                post(tid, "pomo", "Which city should this use? I will remember it on this phone. I never read your location.", Cards.chipOnly(LOCAL_CHIP))
+                return true
+            }
+        }
+        val add = withContext(Dispatchers.IO) { SmartRuntime.missing(store, entries) }
+        val names = entries.joinToString(", ") { it.name }
+        val detail = "Sends your words and the shape of the answers from $names (field names and one sample value each). " +
+            (if (add.isEmpty()) "" else "Adds ${add.joinToString(", ") { it.name }} as a connection, no key needed. ") +
+            (if (city.isBlank()) "" else "Your city stays on this phone. ") + "Nothing else."
+        post(tid, "pomo", "Build it from live data?", Cards.smartSend(ask, entries.map { it.id }, city, "Build a widget from $names", detail))
+        return true
+    }
+
+    /** The one progress line: the same message is rewritten as the build moves, then becomes the widget or the plain reason. */
+    private fun runSmart(msgId: Long, tid: Long, ask: String, ids: List<String>, city: String) {
+        ChatBuilds.scope.launch {
+            val now = System.currentTimeMillis()
+            fun line(s: String) { store.updateMessage(msgId, s, Cards.note(s, "cloud")); viewModelScope.launch { reload() } }
+            if (!DailyCap.allowed(DailyCap.used(store::meta, now), AiConfig.build.dailyCap)) { line(BuildCopy.line(BuildFail.DAILY)); return@launch }
+            store.setMeta(DailyCap.key(now), (DailyCap.used(store::meta, now) + 1).toString())
+            line("Checking data")
+            val deps = SmartRuntime.deps(ctx, store) { line(it) }
+            val entries = ids.mapNotNull { id -> deps.catalogue.firstOrNull { it.id == id } }
+            val out = SmartBuild(deps, AiConfig.build).run(ask, entries, city.ifBlank { null })
+            AiDiag.d { "smart build: chosen=${out.trace.chosen} probes=${out.trace.probes} tries=${out.trace.tries} ready=${out is SmartResult.Ready}" }
+            when (out) {
+                is SmartResult.Failed -> line(out.line)
+                is SmartResult.Ready -> {
+                    val wid = createDraft(tid, ask, out.json, "cloud", "Built from live data")
+                    if (wid == null) { line("The widget did not pass its checks. Nothing was made."); return@launch }
+                    store.saveState(wid, out.state)
+                    store.setMeta(WidgetRefresh.okKey(wid), System.currentTimeMillis().toString())
+                    if (city.isNotBlank()) withContext(Dispatchers.IO) { rememberCity(city) }
+                    activeWid = wid
+                    store.updateMessage(msgId, "Here is your widget, with live values.", Cards.widgetWithSources(wid, out.sources, "cloud"))
+                    withContext(Dispatchers.Main) { reload(); refresh(wid) }
+                }
+            }
+        }
+    }
+
+    private fun rememberCity(city: String) {
+        if (store.all().any { PlaceText.fromFacts(listOf(it.text)) != null }) return
+        store.add(MemKind.FACT, PlaceText.fact(city), System.currentTimeMillis())
     }
 
     private fun templatesCard(ask: String, line: String) = Cards.widgetTemplates(line.ifBlank { "Pick one to start from." }, ask,
@@ -555,6 +632,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
     }
 
     private suspend fun respond(tid: Long, text: String, prev: List<String>) {
+        // The one-line answer to "Which city?" for a widget that was waiting.
+        pendingCity?.let { p ->
+            if (p.tid == tid) {
+                pendingCity = null
+                val city = text.trim().split(Regex("\\s+")).joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercase() } }
+                if (text.trim().length in 2..40 && !text.contains('?')) { if (smartStart(tid, p.ask, city)) return }
+            }
+        }
         // Widgets first: a change to the widget in this chat, or a new widget ask.
         if (!(HybridAi.configured && ToolMap.isCompound(text)) && widgetLane(tid, text)) return
         // Lane 1: the offline parser. Instant, no model.
@@ -690,8 +775,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
                 Cards.CANCEL -> replace(msgId, "Okay, I left it as it was.", Cards.note("Okay, I left it as it was.", chip))
                 Cards.KEEP_HERE -> when (a.context["kind"]) {
                     "build" -> replace(msgId, BuildCopy.KEPT, templatesCard(a.context["text"].orEmpty(), BuildCopy.KEPT))
-                    "change" -> replace(msgId, "Okay. Nothing was sent.", Cards.note("Okay. Nothing was sent. That stayed on your phone.", chip))
+                    "change", "smart" -> replace(msgId, "Okay. Nothing was sent.", Cards.note("Okay. Nothing was sent. That stayed on your phone.", chip))
                     else -> replace(msgId, Warm.KEPT_LOCAL, Cards.note(Warm.KEPT_LOCAL, chip))
+                }
+                Cards.SMART_SEND -> {
+                    val ids = a.context["ids"].orEmpty().split(',').filter { it.isNotBlank() }
+                    replace(msgId, "Checking data", Cards.note("Checking data", "cloud"))
+                    runSmart(msgId, tid, a.context["text"].orEmpty(), ids, a.context["city"].orEmpty())
                 }
                 Cards.WIDGET_SEND -> when (a.context["kind"]) {
                     "build" -> startBuild(msgId, tid, a.context["text"].orEmpty())
@@ -806,6 +896,34 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
         override val phone: PhoneOps by lazy { AndroidPhone() }
     }
 
+    // --- Live voice tools: the same registry and Confirm gate as the chat ---
+
+    @Volatile private var liveTid: Long? = null
+    @Volatile private var liveActive = false
+    /** Set by MainActivity: shows the thread that holds the Live voice's cards (a Confirm card must be seen to be pressed). */
+    @Volatile var onLiveCard: ((Long) -> Unit)? = null
+
+    private val liveAgent by lazy {
+        LiveAgent(core, { text, card, _ -> livePost(text, card) }, { com.ajstudio.pomodecklauncher.domain.FaceSignal.doing.value = it })
+    }
+
+    fun liveTools() = com.ajstudio.pomodecklauncher.voice.LiveTools(HybridAi.declarations(registry)) { call -> liveTool(call) }
+
+    private fun liveThreadId(): Long = liveTid ?: store.createThread("Talk", System.currentTimeMillis()).also { liveTid = it }
+
+    private fun livePost(text: String, card: String?) {
+        val tid = liveThreadId()
+        store.addMessage(tid, "pomo", text, card, System.currentTimeMillis())
+        onLiveCard?.invoke(tid)
+        if (_ui.value.threadId == tid) viewModelScope.launch { reload() }
+    }
+
+    private fun liveTool(call: ToolCall): FnResult {
+        if (entries.isEmpty()) entries = Apps.load(ctx)
+        liveActive = true
+        try { return liveAgent.handle(call) } finally { liveActive = false; afterChange() }
+    }
+
     /** Set by MainActivity while home is running. Null in the floating Pomo's own chat: screen changes then answer "open Pomo first". */
     @Volatile var hooks: HomeHooks? = null
 
@@ -847,9 +965,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
             if (q.isEmpty() || q in setOf("it", "this", "that", "new", "latest", "the widget", "the new widget")) return all.maxByOrNull { it.created }
             return all.firstOrNull { it.name.lowercase() == q } ?: all.firstOrNull { it.name.lowercase().contains(q) || q.contains(it.name.lowercase()) }
         }
+        override fun weekUsage(): List<Pair<String, Int>>? {
+            if (!Ghosts.hasAccess(ctx)) return null
+            val now = System.currentTimeMillis()
+            val um = ctx.getSystemService(UsageStatsManager::class.java)
+            val ms = um.queryAndAggregateUsageStats(now - 7 * 86_400_000L, now).mapValues { it.value.totalTimeInForeground }
+            val labels = entries.associate { it.component.packageName to it.label }
+            return ms.filter { it.key in labels && it.key != ctx.packageName && it.value >= 60_000L }.entries
+                .sortedByDescending { it.value }.take(6).map { labels.getValue(it.key) to ((it.value + 30_000) / 60_000).toInt() }
+        }
         override fun widgetNames() = liveWidgets().map { it.name }
         override fun makeWidget(ask: String): String? {
-            val tid = _ui.value.threadId ?: return "Open a chat first."
+            val tid = (if (liveActive) liveThreadId() else _ui.value.threadId) ?: return "Open a chat first."
+            if (liveActive) onLiveCard?.invoke(tid)
             kotlinx.coroutines.runBlocking { newWidget(tid, ask) }
             return null
         }

@@ -127,6 +127,26 @@ object Cards {
     const val WIDGET_SEND = "widget_send"
     const val WIDGET_TEMPLATE = "widget_template"
     const val WIDGET_USE = "widget_use"
+    const val SMART_SEND = "smart_send"
+
+    /**
+     * One yes for a widget built from live data: what goes (the words, and the shape of each answer), and what is added (store connections without a key).
+     * The context holds the typed words, the chosen entry ids and the city, so a restart still works.
+     */
+    fun smartSend(ask: String, ids: List<String>, city: String, title: String, detail: String): String {
+        val b = CardBuilder()
+        val ctx = mapOf("text" to ask.take(200), "ids" to ids.joinToString(","), "city" to city)
+        val c = b.confirm(title, detail, "Build", CardAction(SMART_SEND, ctx), "Keep it here", CardAction(KEEP_HERE, mapOf("kind" to "smart", "text" to ask.take(200))))
+        return b.build(c)
+    }
+
+    /** A live widget with a small Source line under it. */
+    fun widgetWithSources(wid: String, sources: List<String>, chip: String?): String {
+        val b = CardBuilder()
+        val kids = arrayListOf(b.widget(wid))
+        if (sources.isNotEmpty()) kids += b.text("Source: " + sources.joinToString(" \u00B7 "), muted = true)
+        return b.build(b.card(*kids.toTypedArray()), chip)
+    }
 
     /** A live widget card. [chip] is where it came from (on phone or cloud). */
     fun widget(wid: String, chip: String?): String { val b = CardBuilder(); return b.build(b.widget(wid), chip) }
@@ -196,11 +216,11 @@ object Cards {
         return b.build(c, chip)
     }
 
-    fun usage(lines: List<Pair<Pair<String, String>, Int>>, notes: List<String>, chip: String?): String {
+    fun usage(lines: List<Pair<Pair<String, String>, Int>>, notes: List<String>, chip: String?, heading: String = "Screen time today"): String {
         val b = CardBuilder()
         val items = lines.map { (app, mins) -> b.row(b.appChip(app.first, app.second), b.text("$mins min")) }
         val kids = ArrayList<String>()
-        kids += b.text("Screen time today")
+        kids += b.text(heading)
         if (items.isEmpty()) kids += b.text("Nothing to show yet.", muted = true) else kids += b.list(items)
         notes.forEach { kids += b.text(it, muted = true) }
         kids += b.button("More detail", CardAction(OPEN_INSIGHT))

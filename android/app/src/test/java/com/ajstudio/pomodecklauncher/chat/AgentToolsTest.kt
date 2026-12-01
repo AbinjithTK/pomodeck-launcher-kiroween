@@ -49,7 +49,7 @@ class AgentToolsTest {
             "set_home_look", "set_clock_or_date", "rename_section", "set_switch", "quiet_mode", "focus_round", "talk_to_pomo",
             "put_widget_on_home", "remove_widget", "start_task", "remember", "forget", "note", "set_goal", "alarm", "timer", "call")
         for (n in mutating) assertTrue("$n must need Confirm", byName.getValue(n).needsConfirm)
-        val showing = listOf("open_app", "usage_summary", "list_limits", "list_widgets", "list_connections", "list_store", "open_settings",
+        val showing = listOf("open_app", "usage_summary", "usage_week", "list_limits", "list_widgets", "list_connections", "list_store", "open_settings",
             "show_notification_summary", "add_connection", "make_widget", "search")
         for (n in showing) assertFalse("$n opens or shows only", byName.getValue(n).needsConfirm)
         // Anything not listed above is a new tool nobody classified.
