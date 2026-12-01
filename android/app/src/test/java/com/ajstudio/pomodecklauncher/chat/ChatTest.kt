@@ -145,9 +145,9 @@ class ConfirmBeforeChangeTest {
     }
 
     @Test fun `the confirming tools are exactly the ones that change things`() {
-        val confirming = ToolRegistry().tools.filter { it.needsConfirm }.map { it.name }.toSet()
+        val confirming = ToolRegistry(Tools.all).tools.filter { it.needsConfirm }.map { it.name }.toSet()
         assertEquals(args.keys, confirming)
-        val readOnly = ToolRegistry().tools.filter { !it.needsConfirm }.map { it.name }.toSet()
+        val readOnly = ToolRegistry(Tools.all).tools.filter { !it.needsConfirm }.map { it.name }.toSet()
         assertEquals(setOf("open_app", "usage_summary", "search"), readOnly)
     }
 

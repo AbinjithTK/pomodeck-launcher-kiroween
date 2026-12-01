@@ -61,11 +61,11 @@ internal fun sectionLine(s: SettingsSection) = when (s) {
  * most people change, with rarer ones under More. Back always goes up one level.
  */
 @Composable
-fun SettingsScreen(vm: HomeViewModel, limits: LimitsViewModel, digest: com.ajstudio.pomodecklauncher.ui.DigestViewModel, onOpenInsight: () -> Unit, onClose: () -> Unit) {
+fun SettingsScreen(vm: HomeViewModel, limits: LimitsViewModel, digest: com.ajstudio.pomodecklauncher.ui.DigestViewModel, onOpenInsight: () -> Unit, onClose: () -> Unit, start: Pair<String, String?>? = null) {
     val state by vm.state.collectAsStateWithLifecycle()
     val deck by vm.deck.collectAsStateWithLifecycle()
-    var section by rememberSaveable { mutableStateOf<String?>(null) }
-    var sub by rememberSaveable { mutableStateOf<String?>(null) }
+    var section by rememberSaveable { mutableStateOf<String?>(start?.first) }
+    var sub by rememberSaveable { mutableStateOf<String?>(start?.second) }
     val current = section?.let { SettingsSection.valueOf(it) }
     LaunchedEffect(section, sub) { vm.refreshDeck() }
     fun up() { if (sub != null) sub = null else if (section != null) section = null else onClose() }

@@ -45,5 +45,22 @@ object ChatPrompts {
     fun cloudDeclarations(registry: ToolRegistry): List<Triple<String, String, List<Param>>> =
         registry.tools.map { Triple(it.name, it.description, it.params) }
 
+    /**
+     * The agent's standing instructions (sent as the system instruction, not per message). Persona first, then how the functions work.
+     * It says what the model is never told, so it does not pretend to know the person's apps or usage.
+     */
+    val AGENT_SYSTEM: String = Persona.TEXT + """
+You are also the agent behind Pomo's chat, and you have functions that act on the phone. These rules replace the length rule above for real questions.
+Call a function whenever a request needs one. You may use several functions in one step and several steps in a row, and you may call independent ones together.
+A function that changes something does not run at once. The phone shows the person a Confirm card, and your result says waiting_for_confirmation. Do not call it again. After the last step, say in a sentence what you asked them to confirm.
+You are never told which apps, widgets, notes, notifications or screen time the person has. Pass names exactly as the person said them and let the phone match them. Your function results are only a status word (done, shown_to_user, waiting_for_confirmation, invalid_arguments, unknown_tool, not_available, nothing_changed) and sometimes a count. The phone shows the person the details itself, so never claim you read them.
+If a result says invalid_arguments or not_available, tell the person briefly what did not work. Never invent app names, numbers or results.
+When the person asks a real question, answer it properly in your own words, as long as it needs. Keep it short only for small talk and for confirmations.
+"""
+
+    /** The one user message of an agent ask: the new message, at most two earlier typed lines and goal text. Same privacy as [cloud]. */
+    fun agentUser(message: String, previousUserLines: List<String>, goalText: String, usage: CloudUsage? = null): String =
+        body(message, previousUserLines, goalText, usage)
+
     fun tokens(prompt: String) = Persona.tokens(prompt)
 }

@@ -34,10 +34,36 @@ interface ToolEnv {
     fun alarm(hour: Int, minute: Int, label: String)
     fun timer(minutes: Int, label: String)
     fun dial(who: String)
+    /** Settings, layout, widgets and connections. Default: nothing available (tests that do not need it ignore it). */
+    val phone: PhoneOps get() = PhoneOps.None
 }
 
-class Param(val name: String, val desc: String, val required: Boolean = true)
-class ToolResult(val text: String, val cardJson: String? = null)
+/** [choices] non-empty means the value must be one of them (checked on the phone, and sent to the cloud as an enum). */
+class Param(val name: String, val desc: String, val required: Boolean = true, val choices: List<String> = emptyList())
+class ToolResult(val text: String, val cardJson: String? = null, val ok: Boolean = true)
+
+/**
+ * The only thing a tool run ever tells the cloud model. A fixed status word and an optional count, never text.
+ * Anything the phone knows (usage, notifications, notes, memories, app and widget names) stays in [ToolResult] and is drawn on the phone.
+ */
+class CloudResult(val status: String, val count: Int? = null) {
+    companion object {
+        /** The statuses that exist. [CloudSafe] drops anything else. */
+        val STATUSES = setOf("done", "shown_to_user", "waiting_for_confirmation", "invalid_arguments", "unknown_tool", "not_available", "nothing_changed")
+        val DONE = CloudResult("done")
+        val SHOWN = CloudResult("shown_to_user")
+    }
+}
+
+/** Turns a [CloudResult] into the JSON the model gets back. Whitelist only. */
+object CloudSafe {
+    fun toMap(r: CloudResult): Map<String, Any> {
+        val m = LinkedHashMap<String, Any>()
+        m["status"] = if (r.status in CloudResult.STATUSES) r.status else "done"
+        r.count?.takeIf { it in 0..999 }?.let { m["count"] = it }
+        return m
+    }
+}
 
 /** One thing Pomo can do. [needsConfirm] tools never run before the person presses the button on a Confirm card. */
 abstract class Tool(val name: String, val description: String, val params: List<Param>, val needsConfirm: Boolean) {
@@ -47,6 +73,9 @@ abstract class Tool(val name: String, val description: String, val params: List<
     open fun confirmText(env: ToolEnv, args: Map<String, String>): Pair<String, String> = name to ""
     open val button = "Do it"
     abstract fun run(env: ToolEnv, args: Map<String, String>, chip: String?): ToolResult
+
+    /** What the cloud model hears after this tool ran. Never text from the phone. Default "done". */
+    open fun cloudResult(env: ToolEnv, args: Map<String, String>, result: ToolResult): CloudResult = CloudResult.DONE
 
     fun signature() = name + "(" + params.joinToString(", ") { it.name + if (it.required) "" else "?" } + ")"
 }
@@ -164,6 +193,7 @@ object Tools {
                 Cards.note("Usage access is off, so I can't see screen time. You can turn it on in the Deck.", chip))
             return ToolResult(USAGE_HEAD, Cards.usage(u.top.map { (it.first to it.second) to it.third }, u.notes, chip))
         }
+        override fun cloudResult(env: ToolEnv, args: Map<String, String>, result: ToolResult) = CloudResult.SHOWN
     }
 
     private class StartTask : Tool("start_task", "Make a plan for a goal and work through it", listOf(Param("goal", "What the person wants to get done")), needsConfirm = true) {
@@ -256,7 +286,7 @@ object Tools {
     val all: List<Tool> = listOf(Open(), Move(), SetLimit(), Usage(), StartTask(), Search(), Remember(), Forget(), Note(), SetGoal(), Alarm(), Timer(), Call())
 }
 
-class ToolRegistry(val tools: List<Tool> = Tools.all) {
+class ToolRegistry(val tools: List<Tool> = Tools.all + AgentTools.all) {
     private val byName = tools.associateBy { it.name }
     operator fun get(name: String): Tool? = byName[name]
 
@@ -264,7 +294,11 @@ class ToolRegistry(val tools: List<Tool> = Tools.all) {
     fun validate(env: ToolEnv, call: ToolCall): String? {
         val tool = byName[call.tool] ?: return "unknown tool"
         if (call.args.values.any { it.length > 1000 }) return "That is too long."
-        for (p in tool.params) if (p.required && call.args[p.name].isNullOrBlank()) return "I need ${p.name}."
+        for (p in tool.params) {
+            if (p.required && call.args[p.name].isNullOrBlank()) return "I need ${p.name}."
+            val v = call.args[p.name]?.trim()?.lowercase()
+            if (p.choices.isNotEmpty() && !v.isNullOrEmpty() && v !in p.choices) return "${p.name} must be one of: ${p.choices.joinToString(", ")}."
+        }
         return tool.validate(env, call.args)
     }
 
@@ -316,6 +350,21 @@ object ToolMap {
         return null
     }
 
+    private val compoundRe = Regex("""\b(and|then|also|after that|plus)\b|,|;""", RegexOption.IGNORE_CASE)
+    private val limitWordRe = Regex("""\blimit""", RegexOption.IGNORE_CASE)
+
+    /**
+     * True for a request with more than one part, or a limit the strict phrase does not cover. The offline parser reads only one simple
+     * command, so these go to the agent when there is one. A search or note keeps its own text: "note: milk and eggs" is one note.
+     */
+    fun isCompound(raw: String): Boolean {
+        val t = raw.trim()
+        val l = t.lowercase()
+        if (listOf("note", "remember", "goal", "search", "google", "look up", "forget").any { l.startsWith("$it ") || l.startsWith("$it:") }) return false
+        if (limitWordRe.containsMatchIn(t) && limitRe.find(t) == null) return true
+        return compoundRe.containsMatchIn(t) && t.split(Regex("""\s+""")).size >= 5
+    }
+
     fun fromAction(a: com.ajstudio.pomodecklauncher.actions.Action): ToolCall? = when (a) {
         is com.ajstudio.pomodecklauncher.actions.Action.OpenApp -> ToolCall("open_app", mapOf("app" to a.app.label))
         is com.ajstudio.pomodecklauncher.actions.Action.MoveApp -> ToolCall("move_app", mapOf("app" to a.app.label, "where" to spot(a.spot)))
@@ -360,6 +409,27 @@ class ChatCore(val registry: ToolRegistry, val env: ToolEnv) {
     fun confirmed(call: ToolCall, chip: String?): Step {
         registry.validate(env, call)?.let { return Step.Reply(it, Cards.note(it, chip)) }
         return run(registry[call.tool]!!, call, chip)
+    }
+
+    /** What one call from the cloud agent came to. The phone keeps the text and cards; [cloud] is all the model hears. */
+    sealed class AgentStep(val cloud: CloudResult) {
+        class Invalid(val text: String, val cardJson: String?, status: String = "invalid_arguments") : AgentStep(CloudResult(status))
+        class Ran(val text: String, val cardJson: String?, cloud: CloudResult) : AgentStep(cloud)
+        /** A tool that changes something: only a Confirm card exists. Nothing ran. */
+        class Queued(val title: String, val cardJson: String) : AgentStep(CloudResult("waiting_for_confirmation"))
+    }
+
+    /** Same checks and the same Confirm gate as [handle], but keeps the cloud's view of the result apart from what the phone shows. */
+    fun handleForAgent(call: ToolCall, chip: String?): AgentStep {
+        val tool = registry[call.tool] ?: return AgentStep.Invalid("I can't do that.", Cards.note("I can't do that.", chip), "unknown_tool")
+        registry.validate(env, call)?.let { return AgentStep.Invalid(it, Cards.note(it, chip)) }
+        if (tool.needsConfirm) {
+            val (title, detail) = tool.confirmText(env, call.args)
+            val argsJson = JSONObject().also { o -> call.args.forEach { (k, v) -> o.put(k, v) } }.toString()
+            return AgentStep.Queued(title, Cards.confirm(title, detail, tool.button, call.tool, argsJson, chip))
+        }
+        val r = tool.run(env, call.args, chip)
+        return AgentStep.Ran(r.text, r.cardJson ?: chip?.let { Cards.chipOnly(it) }, tool.cloudResult(env, call.args, r))
     }
 
     private fun run(tool: Tool, call: ToolCall, chip: String?): Step {

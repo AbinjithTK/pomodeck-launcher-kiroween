@@ -393,6 +393,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** The chat may have changed the goal. */
     fun reloadGoal() { _state.value = _state.value.copy(goal = store.goal()) }
 
+    /** The chat's agent changed settings, hidden apps, limits or the layout in the store: re-read what the home screen shows and redraw. */
+    fun reloadFromStore() {
+        viewModelScope.launch {
+            val (look, secs, haunted) = withContext(Dispatchers.IO) {
+                Triple(LookPrefs.from(store::meta), com.ajstudio.pomodecklauncher.domain.Sections.decode(store.meta(com.ajstudio.pomodecklauncher.domain.Sections.KEY)), store.haunted())
+            }
+            _state.value = _state.value.copy(look = look, sections = secs, haunted = haunted, goal = store.goal(),
+                ghosts = if (look.ghosts == GhostMode.FADE) rawGhosts else emptyMap())
+            if (loadingApps) refreshAgain = true else refreshApps()
+        }
+    }
+
     // --- Search (swipe down, or tap Pomo) ---
     private fun refreshPicks() {
         viewModelScope.launch {
@@ -1306,7 +1318,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         voice = s
         viewModelScope.launch {
             val err = s.start()
-            if (err != null) { voice = null; liveNote = err }
+            com.ajstudio.pomodecklauncher.ai.AiDiag.d { "live start result: " + (err ?: "running") }
+            // The quick menu has no note row, so the reason is also said on home.
+            if (err != null) { voice = null; liveNote = err; say(err, Kind.REPLY, listOf(SayButton("OK", SayAction.Dismiss)), mood = Mood.CONCERNED, ttlMs = 10_000) }
             refreshDeck()
         }
     }

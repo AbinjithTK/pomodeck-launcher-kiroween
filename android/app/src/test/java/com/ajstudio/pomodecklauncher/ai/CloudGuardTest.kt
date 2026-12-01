@@ -32,6 +32,17 @@ class CloudGuardTest {
         assertEquals("warm", CloudGuard.run(1_000, { "warm" }) { error("App attestation failed. 403") })
     }
 
+    @Test fun failureCarriesItsReason() = runTest {
+        assertEquals(CloudFail.DENIED, CloudGuard.runOr(1_000, { it }) { error("App attestation failed. 403"); CloudFail.OTHER })
+        assertEquals(CloudFail.OFFLINE, CloudGuard.runOr(1_000, { it }) { throw java.net.UnknownHostException("x") })
+    }
+
+    @Test fun timeoutCarriesItsReason() = runTest {
+        val r = async { CloudGuard.runOr(5_000, { it }) { awaitCancellation() } }
+        runCurrent(); advanceTimeBy(5_001); runCurrent()
+        assertEquals(CloudFail.TIMEOUT, r.await())
+    }
+
     @Test fun callerCancelIsNotSwallowed() = runTest {
         val r = async { CloudGuard.run(25_000, { "warm" }) { awaitCancellation() } }
         runCurrent()

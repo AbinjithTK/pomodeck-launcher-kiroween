@@ -23,6 +23,8 @@ object VoiceCopy {
     const val LIVE_OFF = "Off. Turning it on asks for the microphone, and your voice goes to the cloud while you talk. Pomo is told only who it is, never your usage, notes or goal."
     const val LIVE_NEEDS_MIC = "I can only listen if the microphone is allowed. You can change that in the phone's app settings."
     const val LIVE_CANT = "I can't start the live voice right now. The typed ask box still works."
+    const val LIVE_DENIED = "The cloud turned this copy of the app away, so live voice can't start. Chat has the same problem until that is fixed."
+    const val LIVE_OFFLINE = "I can't reach the internet, so live voice can't start."
     const val LIVE_NOT_SET_UP = "Live voice isn't switched on in this copy yet."
 
     const val CHECKINS_TITLE = "Quiet check-ins"

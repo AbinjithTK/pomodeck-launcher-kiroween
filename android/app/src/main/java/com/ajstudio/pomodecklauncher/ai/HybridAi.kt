@@ -1,6 +1,9 @@
 package com.ajstudio.pomodecklauncher.ai
 
+import com.ajstudio.pomodecklauncher.chat.AgentModel
 import com.ajstudio.pomodecklauncher.chat.ChatPrompts
+import com.ajstudio.pomodecklauncher.chat.FnResult
+import com.ajstudio.pomodecklauncher.chat.ModelTurn
 import com.ajstudio.pomodecklauncher.chat.ToolCall
 import com.ajstudio.pomodecklauncher.chat.ToolRegistry
 import com.ajstudio.pomodecklauncher.domain.CloudPrompt
@@ -182,6 +185,85 @@ object HybridAi {
             val response = model.generateContent(prompt)
             AiReply(response.text?.trim().orEmpty(), sourceOf(response.inferenceSource))
         }
+    }
+
+    /**
+     * The cloud agent for one ask: a Firebase AI chat with every tool declared, so the model can take several steps.
+     * Cloud only. The caller runs [com.ajstudio.pomodecklauncher.chat.AgentLoop] on it. Null when the cloud is off for chat.
+     * Declarations are static text (names, descriptions, argument names and fixed choices): no apps, no usage.
+     */
+    fun cloudAgent(prompt: String, registry: ToolRegistry, panelMode: Boolean): AgentModel? {
+        if (!configured || !AiConfig.routing.allows(Job.CHAT)) return null
+        val decls = registry.tools.filter { !(panelMode && it.name == "search") }.map { t ->
+            FunctionDeclaration(
+                t.name, t.description,
+                t.params.associate { p -> p.name to (if (p.choices.isEmpty()) Schema.string(p.desc) else Schema.enumeration(p.choices, p.desc)) },
+                t.params.filter { !it.required }.map { it.name },
+            )
+        }
+        val m = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = AiConfig.routing.cloudModel,
+            tools = listOf(Tool.functionDeclarations(decls)),
+            systemInstruction = com.google.firebase.ai.type.content { text(ChatPrompts.AGENT_SYSTEM) },
+            onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD),
+        )
+        val chat = m.startChat()
+        AiDiag.d { "agent: model=${AiConfig.routing.cloudModel} tools=${decls.size}" }
+        fun turn(r: com.google.firebase.ai.type.GenerateContentResponse): ModelTurn {
+            val fcs = r.functionCalls
+            AiDiag.d { "agent: source=${r.inferenceSource} functionCalls=${fcs.map { it.name }} textLen=${r.text?.length ?: 0}" }
+            return if (fcs.isNotEmpty()) ModelTurn.Calls(fcs.map { fc ->
+                ToolCall(fc.name, fc.args.mapValues { (_, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v.toString() })
+            }) else ModelTurn.Text(r.text?.trim().orEmpty())
+        }
+        return object : AgentModel {
+            override suspend fun first(): ModelTurn =
+                CloudGuard.runOr(ASK_CALL_MS, { ModelTurn.Failed(it) }) { turn(chat.sendMessage(prompt)) }
+
+            override suspend fun answer(results: List<FnResult>): ModelTurn =
+                CloudGuard.runOr(ASK_CALL_MS, { ModelTurn.Failed(it) }) {
+                    turn(chat.sendMessage(com.google.firebase.ai.type.content("user") {
+                        results.forEach { r ->
+                            part(com.google.firebase.ai.type.FunctionResponsePart(r.tool, kotlinx.serialization.json.buildJsonObject {
+                                r.json.forEach { (k, v) -> put(k, if (v is Int) kotlinx.serialization.json.JsonPrimitive(v) else kotlinx.serialization.json.JsonPrimitive(v.toString())) }
+                            }))
+                        }
+                    }))
+                }
+        }
+    }
+
+    /**
+     * Debug builds only: one probe at start that says, in logcat tag PomoAi, whether App Check gives a token and whether the
+     * cloud answers a plain request and a tool request. Sends a fixed test sentence, nothing from the phone.
+     */
+    suspend fun diagProbe() {
+        if (!AiDiag.on || !configured) return
+        AiDiag.d { "probe: model=${AiConfig.routing.cloudModel} jobs=${AiConfig.routing.cloudJobs}" }
+        runCatching {
+            com.google.firebase.appcheck.FirebaseAppCheck.getInstance().getToken(false).addOnCompleteListener { t ->
+                AiDiag.d { "probe: appcheck token ok=${t.isSuccessful} " + (t.exception?.let { AiDiag.why(it) } ?: "len=${t.result?.token?.length}") }
+            }
+        }.onFailure { AiDiag.d { "probe: appcheck threw " + AiDiag.why(it) } }
+        try {
+            val r = cloudOnly.generateContent("Reply with the single word: ok")
+            AiDiag.d { "probe: plain ok source=${r.inferenceSource} text='${r.text?.trim()?.take(40)}'" }
+        } catch (e: Exception) { AiDiag.d { "probe: plain FAILED " + AiDiag.why(e) } }
+        try {
+            val r = cloudWithTools.generateContent("Call the open_app function for the app Maps.")
+            AiDiag.d { "probe: tools ok source=${r.inferenceSource} calls=${r.functionCalls.map { it.name }} text='${r.text?.trim()?.take(40)}'" }
+        } catch (e: Exception) { AiDiag.d { "probe: tools FAILED " + AiDiag.why(e) } }
+        // Live voice, connection only (no microphone): proves the model id and the websocket are accepted.
+        try {
+            val live = Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
+                modelName = com.ajstudio.pomodecklauncher.BuildConfig.LIVE_MODEL,
+                generationConfig = com.google.firebase.ai.type.liveGenerationConfig { responseModality = com.google.firebase.ai.type.ResponseModality.AUDIO },
+            )
+            val s = withTimeout(20_000) { live.connect() }
+            AiDiag.d { "probe: live connect ok model=${com.ajstudio.pomodecklauncher.BuildConfig.LIVE_MODEL}" }
+            runCatching { s.close() }
+        } catch (e: Exception) { AiDiag.d { "probe: live connect FAILED model=${com.ajstudio.pomodecklauncher.BuildConfig.LIVE_MODEL} " + AiDiag.why(e) } }
+        try { com.ajstudio.pomodecklauncher.chat.AgentDiag.run() } catch (e: Exception) { AiDiag.d { "agentdiag FAILED " + AiDiag.why(e) } }
     }
 
     // --- Widget builder (lane C): cloud only, one single-turn request per call, no tools, no chat session ---

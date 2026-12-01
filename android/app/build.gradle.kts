@@ -24,6 +24,8 @@ android {
         targetSdk = 36
         versionCode = 18
         versionName = "1.7"
+        // Off unless built with -PaiDiag=true: lets a signed release build log the AI lane trace (tag PomoAi). Never on by default.
+        buildConfigField("boolean", "AI_DIAG", project.hasProperty("aiDiag").toString())
         buildConfigField("String", "FB_PROJECT_ID", prop("firebase.projectId"))
         buildConfigField("String", "FB_APP_ID", prop("firebase.appId"))
         buildConfigField("String", "FB_API_KEY", prop("firebase.apiKey"))

@@ -60,8 +60,13 @@ class VoiceSession(private val onEnded: (String?) -> Unit) {
             FaceSignal.listening.value = true
             null
         } catch (e: Exception) {
+            com.ajstudio.pomodecklauncher.ai.AiDiag.d { "live start failed model=${BuildConfig.LIVE_MODEL}: " + com.ajstudio.pomodecklauncher.ai.AiDiag.why(e) }
             stop()
-            VoiceCopy.LIVE_CANT
+            when (com.ajstudio.pomodecklauncher.ai.CloudFail.of(e)) {
+                com.ajstudio.pomodecklauncher.ai.CloudFail.DENIED -> VoiceCopy.LIVE_DENIED
+                com.ajstudio.pomodecklauncher.ai.CloudFail.OFFLINE -> VoiceCopy.LIVE_OFFLINE
+                else -> VoiceCopy.LIVE_CANT
+            }
         }
     }
 

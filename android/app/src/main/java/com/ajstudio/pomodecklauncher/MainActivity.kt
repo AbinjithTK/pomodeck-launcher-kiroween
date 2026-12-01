@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
             /** Counts openings so every open of Settings starts at its list of six sections. */
             var settingsOpens by remember { mutableStateOf(0) }
             var chatOpen by remember { mutableStateOf(false) }
+            var settingsStart by remember { mutableStateOf<Pair<String, String?>?>(null) }
             var insightOpen by remember { mutableStateOf(false) }
             var pause by remember { mutableStateOf<Pair<com.ajstudio.pomodecklauncher.data.AppEntry, com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Pause>?>(null) }
             androidx.compose.runtime.DisposableEffect(Unit) {
@@ -89,11 +90,32 @@ class MainActivity : ComponentActivity() {
                 vm.onPause = { app, r -> pause = app to r }
                 vm.onReplayIntro = { deckOpen = false; obVm.replay() }
                 chatVm.onOpenInsight = { insightOpen = true }
+                chatVm.hooks = object : com.ajstudio.pomodecklauncher.chat.HomeHooks {
+                    private fun ui(b: () -> Unit) = runOnUiThread(b)
+                    override fun reload() = ui { vm.reloadFromStore() }
+                    override fun haunt(pkg: String, on: Boolean) = ui { vm.hauntFromUsage(pkg, on) }
+                    override fun stopHaunting() = ui { vm.turnOffHaunting() }
+                    override fun renameSection(index: Int, name: String) = ui { vm.renameSection(index, name) }
+                    override fun setSwitch(id: String, on: Boolean) = ui {
+                        when (id) {
+                            "read_aloud" -> vm.setSpeak(on)
+                            "check_ins" -> vm.setCheckins(on)
+                            "learn_from_week" -> vm.setLearn(on)
+                            "floating_pomo" -> vm.setOverlay(on)
+                            "notification_summary" -> digestVm.setOn(on, vm.state.value.all)
+                        }
+                    }
+                    override fun quick(id: com.ajstudio.pomodecklauncher.domain.QuickId) = ui { vm.quickPick(id) }
+                    override fun openSettings(section: String, sub: String?) = ui { chatOpen = false; vm.refreshDeck(); settingsStart = section to sub; settingsOpens++; deckOpen = true }
+                    override fun sayDigest() = ui { chatOpen = false; vm.sayDigest() }
+                    override fun openConnections() = ui { chatOpen = false; widgetsVm.connectionsOpen = true }
+                    override fun openStore(name: String?) = ui { chatOpen = false; widgetsVm.storeOpen = true }
+                }
                 vm.onOpenThread = { tid -> chatVm.startThread = tid; chatOpen = true }
                 vm.onStartWidget = { words -> widgetsVm.startAddWith(words) }
                 // The bubble's quick chat uses the chat's lanes. A web search is answered in place, never opened in a browser.
                 vm.quickAsker = { q, done -> chatVm.panelMode = true; chatVm.panelAsk(q) { tid, last -> chatVm.panelMode = false; done(tid, last) } }
-                onDispose { vm.onReplayIntro = null; openDeck = null; vm.onOpenThread = null; vm.onStartWidget = null; vm.quickAsker = null; openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null }
+                onDispose { vm.onReplayIntro = null; openDeck = null; vm.onOpenThread = null; vm.onStartWidget = null; vm.quickAsker = null; openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null; chatVm.hooks = null }
             }
             // A launcher has nowhere to go "back" to; Back just closes Pomo's bubble.
             BackHandler(enabled = !deckOpen && !chatOpen && !insightOpen && pause == null) {
@@ -166,7 +188,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            if (deckOpen) androidx.compose.runtime.key(settingsOpens) { SettingsScreen(vm, limitsVm, digestVm, onOpenInsight = { insightOpen = true }, onClose = { deckOpen = false }) }
+            if (deckOpen) androidx.compose.runtime.key(settingsOpens) { SettingsScreen(vm, limitsVm, digestVm, onOpenInsight = { insightOpen = true }, onClose = { deckOpen = false; settingsStart = null }, start = settingsStart) }
             if (chatOpen) com.ajstudio.pomodecklauncher.chat.ChatScreen(chatVm, onClose = {
                 chatOpen = false
                 // The chat can move apps, change the goal or start a task: show them.

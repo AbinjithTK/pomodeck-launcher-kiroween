@@ -2,6 +2,7 @@ package com.ajstudio.pomodecklauncher
 
 import android.app.Application
 import com.ajstudio.pomodecklauncher.ai.HybridAi
+import kotlinx.coroutines.launch
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -26,6 +27,9 @@ class PomoApp : Application() {
             HybridAi.configured = true
             // Routing values from Remote Config, fetched once in the background. Defaults apply until then.
             com.ajstudio.pomodecklauncher.ai.AiConfig.start()
+            if (com.ajstudio.pomodecklauncher.ai.AiDiag.on) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                com.ajstudio.pomodecklauncher.ai.AiDiag.rowCounts(this@PomoApp); kotlinx.coroutines.delay(4_000); HybridAi.diagProbe()
+            }
         }
         // Pomo's animated face. If the native library fails to load, PomoFace falls back to a circle.
         runCatching { app.rive.runtime.kotlin.core.Rive.init(this) }

@@ -8,6 +8,8 @@ import com.ajstudio.pomodecklauncher.actions.Action
 import com.ajstudio.pomodecklauncher.actions.ActionRunner
 import com.ajstudio.pomodecklauncher.actions.LocalParser
 import com.ajstudio.pomodecklauncher.agents.AgentRunner
+import com.ajstudio.pomodecklauncher.ai.AiDiag
+import com.ajstudio.pomodecklauncher.ai.CloudFail
 import com.ajstudio.pomodecklauncher.ai.HybridAi
 import com.ajstudio.pomodecklauncher.ai.Job
 import com.ajstudio.pomodecklauncher.ai.Source
@@ -554,15 +556,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
 
     private suspend fun respond(tid: Long, text: String, prev: List<String>) {
         // Widgets first: a change to the widget in this chat, or a new widget ask.
-        if (widgetLane(tid, text)) return
+        if (!(HybridAi.configured && ToolMap.isCompound(text)) && widgetLane(tid, text)) return
         // Lane 1: the offline parser. Instant, no model.
-        val plan = withContext(Dispatchers.IO) { if (ToolMap.fromText(text) != null) null else LocalParser.parse(text, entries) }
-        val local = ToolMap.fromText(text) ?: plan?.let { ToolMap.fromAction(it.action) }
-        if (local != null) return step(tid, local, chipLocal())
+        // A request with several parts ("hide Clock and set a 20 minute limit on it") goes to the agent when there is one:
+        // the offline parser reads only one simple command and would do the wrong half (it reads "20 minute" as a timer).
+        val compound = HybridAi.configured && ToolMap.isCompound(text)
+        val plan = withContext(Dispatchers.IO) { if (compound || ToolMap.fromText(text) != null) null else LocalParser.parse(text, entries) }
+        val local = if (compound) null else ToolMap.fromText(text) ?: plan?.let { ToolMap.fromAction(it.action) }
+        if (local != null) { AiDiag.d { "lane=LocalParser tool=${local.tool}" }; return step(tid, local, chipLocal()) }
 
         // Lane 2: the on-device model, for one JSON tool call.
         val goalLocal = withContext(Dispatchers.IO) { Recall.pick(store.all(), text, Route.ON_DEVICE_ONLY) }
         val reply = HybridAi.askOnDevice(ChatPrompts.onDevice(text, prev, goalLocal, registry))
+        AiDiag.d { "lane=on-device error=${reply.error != null} unavailable=${reply.unavailable} device=${reply.device} source=${reply.source}" }
         if (reply.error == null) {
             val chip = Source.ON_DEVICE.chip()
             return when (val p = ToolJson.parse(reply.text, registry)) {
@@ -583,19 +589,26 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
         val goal = withContext(Dispatchers.IO) { Recall.pick(store.all(), text, Route.CLOUD_POSSIBLE) }
         // The usage summary goes only when the person turned that switch on in Deck, Privacy.
         val usage = com.ajstudio.pomodecklauncher.ai.LiveAi.cloudUsage(ctx)
-        val r = HybridAi.askCloudTool(ChatPrompts.cloud(text, prev, goal, usage))
-        val chip = Source.CLOUD.chip()
-        when {
-            r.error != null -> post(tid, "pomo", r.error, Cards.chipOnly(LOCAL_CHIP))
-            r.call != null && panelMode && r.call.tool == "search" -> {
-                // In the panel the person stays in the app underneath: answer here instead of opening a web search.
-                val a = HybridAi.askCloud(ChatPrompts.cloudText(text, prev, goal, usage), Job.CHAT)
-                post(tid, "pomo", a.error ?: a.text.take(400).ifBlank { HINT }, Cards.chipOnly(if (a.error == null) chip else LOCAL_CHIP))
-            }
-            r.call != null -> step(tid, r.call, chip)
-            r.text.isNotBlank() -> post(tid, "pomo", r.text.take(400), Cards.chipOnly(chip))
-            else -> post(tid, "pomo", HINT, Cards.chipOnly(chip))
+        val agent = HybridAi.cloudAgent(ChatPrompts.agentUser(text, prev, goal, usage), registry, panelMode)
+        if (agent == null) {
+            val line = if (!HybridAi.configured) Warm.NOT_SET_UP else Warm.CLOUD_PAUSED
+            AiDiag.d { "lane=cloud unavailable configured=${HybridAi.configured}" }
+            return post(tid, "pomo", line, Cards.note(line))
         }
+        val chip = Source.CLOUD.chip()
+        // The loop runs the tools on the IO pool; every model call inside it has its own time limit.
+        val out = withContext(Dispatchers.IO) { AgentLoop(core).run(agent, chip) }
+        AiDiag.d { "lane=cloud model=${AiConfig.routing.cloudModel} steps=${out.steps} modelCalls=${out.modelCalls} posted=${out.posted.size} end=${out.end.javaClass.simpleName}" }
+        out.posted.forEach { post(tid, "pomo", it.text, it.cardJson) }
+        when (val e = out.end) {
+            is AgentLoop.End.Text ->
+                if (e.text.isNotBlank()) post(tid, "pomo", e.text.take(AGENT_REPLY_CHARS), Cards.chipOnly(chip))
+                else if (out.posted.isEmpty()) post(tid, "pomo", EMPTY_REPLY, Cards.note(EMPTY_REPLY))
+            // A failure is shown as a failure, with its reason. It is never dressed up as Pomo's answer.
+            is AgentLoop.End.Failed -> post(tid, "pomo", CloudFail.line(e.why), Cards.note(CloudFail.line(e.why)))
+            AgentLoop.End.Capped -> post(tid, "pomo", CAPPED, Cards.note(CAPPED))
+        }
+        afterChange()
     }
 
     private suspend fun step(tid: Long, call: ToolCall, chip: String) {
@@ -606,6 +619,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
             is ChatCore.Step.Reply -> post(tid, "pomo", liveUsage(call, s.text), s.cardJson)
             is ChatCore.Step.Ask -> post(tid, "pomo", s.text, s.cardJson)
         }
+        afterChange()
     }
 
     /**
@@ -671,6 +685,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
                         is ChatCore.Step.Reply -> replace(msgId, s.text, s.cardJson)
                         is ChatCore.Step.Ask -> replace(msgId, s.text, s.cardJson)
                     }
+                    afterChange()
                 }
                 Cards.CANCEL -> replace(msgId, "Okay, I left it as it was.", Cards.note("Okay, I left it as it was.", chip))
                 Cards.KEEP_HERE -> when (a.context["kind"]) {
@@ -788,6 +803,76 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
         override fun alarm(hour: Int, minute: Int, label: String) = ActionRunner.run(ctx, Action.Alarm(hour, minute, label))
         override fun timer(minutes: Int, label: String) = ActionRunner.run(ctx, Action.Timer(minutes, label))
         override fun dial(who: String) = ActionRunner.run(ctx, Action.Dial(who))
+        override val phone: PhoneOps by lazy { AndroidPhone() }
+    }
+
+    /** Set by MainActivity while home is running. Null in the floating Pomo's own chat: screen changes then answer "open Pomo first". */
+    @Volatile var hooks: HomeHooks? = null
+
+    private fun afterChange() { hooks?.reload() }
+
+    /** The phone side of the agent tools. Data goes through the same stores as the screens; anything a screen must perform goes through [hooks]. */
+    private inner class AndroidPhone : PhoneOps {
+        private fun entry(a: AppRef) = entries.firstOrNull { it.label == a.label && it.component.packageName == a.pkg }
+        private fun h(block: HomeHooks.() -> Unit): String? { val x = hooks ?: return PhoneOps.NOT_READY; x.block(); return null }
+
+        override fun isHidden(app: AppRef) = entry(app)?.key?.let { it in layouts.hidden() } ?: false
+        override fun hide(app: AppRef, on: Boolean): String? {
+            val e = entry(app) ?: return "I can't find that app."
+            layouts.setHidden(if (on) layouts.hidden() + e.key else layouts.hidden() - e.key)
+            afterChange(); return null
+        }
+        override fun haunt(app: AppRef, on: Boolean) = h { haunt(app.pkg, on) }
+        override fun stopAllHaunting() = h { stopHaunting() }
+        override fun limits(): List<Pair<String, Int>> = store.limits().filter { it.enabled }.map { l -> (entries.firstOrNull { it.component.packageName == l.pkg }?.label ?: l.pkg) to l.minutesPerDay }
+        override fun removeLimit(app: AppRef): String? { store.removeLimit(app.pkg); return null }
+        override fun look() = LookPrefs.from(store::meta)
+        override fun setLook(look: LookPrefs): String? { look.toMap().forEach { (k, v) -> store.setMeta(k, v) }; afterChange(); return null }
+        override fun renameSection(number: Int, name: String) = h { renameSection(number - 1, name) }
+        override fun setSwitch(id: String, on: Boolean) = h { setSwitch(id, on) }
+        override fun quietOn() = com.ajstudio.pomodecklauncher.domain.Quiet.active(com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta(com.ajstudio.pomodecklauncher.domain.Quiet.META_KEY)), System.currentTimeMillis())
+        override fun setQuiet(on: Boolean): String? = if (quietOn() == on) null else h { quick(com.ajstudio.pomodecklauncher.domain.QuickId.QUIET) }
+        override fun focusOn() = com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta("pomo.focus_until")) > System.currentTimeMillis()
+        override fun setFocus(on: Boolean): String? = if (focusOn() == on) null else h { quick(com.ajstudio.pomodecklauncher.domain.QuickId.FOCUS) }
+        override fun talk() = h { quick(com.ajstudio.pomodecklauncher.domain.QuickId.TALK) }
+        override fun openSettings(page: String): String? {
+            val (section, sub) = AgentChoices.PAGES[page] ?: return "I can't open that page."
+            return h { openSettings(section, sub) }
+        }
+        override fun showDigest() = if (store.meta(com.ajstudio.pomodecklauncher.domain.NotifRules.KEY_ON) != "1") "Summarise notifications is off. Turn it on first." else h { sayDigest() }
+        private fun liveWidgets() = store.widgets().filter { it.deletedAt == 0L && (it.state == WidgetRec.DRAFT || it.state == WidgetRec.SAVED) && it.spec != "{}" }
+        private fun widgetByName(name: String): WidgetRec? {
+            val q = name.trim().lowercase()
+            val all = liveWidgets()
+            if (q.isEmpty() || q in setOf("it", "this", "that", "new", "latest", "the widget", "the new widget")) return all.maxByOrNull { it.created }
+            return all.firstOrNull { it.name.lowercase() == q } ?: all.firstOrNull { it.name.lowercase().contains(q) || q.contains(it.name.lowercase()) }
+        }
+        override fun widgetNames() = liveWidgets().map { it.name }
+        override fun makeWidget(ask: String): String? {
+            val tid = _ui.value.threadId ?: return "Open a chat first."
+            kotlinx.coroutines.runBlocking { newWidget(tid, ask) }
+            return null
+        }
+        override fun putWidgetOnHome(name: String): String? {
+            val w = widgetByName(name) ?: return "I can't find that widget yet. If it is still being built, say put it on home when it is ready."
+            val vm = com.ajstudio.pomodecklauncher.ui.WidgetsViewModel.current ?: return PhoneOps.NOT_READY
+            android.os.Handler(android.os.Looper.getMainLooper()).post { vm.putOnHome(w.id) }
+            return null
+        }
+        override fun removeWidget(name: String): String? {
+            val w = widgetByName(name) ?: return "I can't find that widget."
+            val vm = com.ajstudio.pomodecklauncher.ui.WidgetsViewModel.current
+            if (vm != null) android.os.Handler(android.os.Looper.getMainLooper()).post { vm.remove(w.id) } else store.softDelete(w.id, System.currentTimeMillis())
+            return null
+        }
+        override fun connectionNames() = store.connections().map { it.label }
+        override fun storeEntries(): List<Pair<String, Boolean>> = runCatching {
+            val conns = store.connections()
+            com.ajstudio.pomodecklauncher.widget.store.StoreCatalogue.bundled { ctx.assets.open(com.ajstudio.pomodecklauncher.widget.store.StoreCatalogue.ASSET) }
+                .entries.map { it.name to com.ajstudio.pomodecklauncher.widget.store.StoreCatalogue.installed(it, conns) }
+        }.getOrDefault(emptyList())
+        override fun openConnections() = h { openConnections() }
+        override fun openStore(name: String?) = h { openStore(name) }
     }
 
     companion object {
@@ -797,6 +882,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
         const val STALE_LINE = "This widget changed while I was working. Say it again."
         const val CHANGE_CAP = 20
         const val CHANGE_CAP_LINE = "That is today's limit for changes Pomo works out. Quick ones like bigger or call it still work."
+        const val AGENT_REPLY_CHARS = 2000
+        const val EMPTY_REPLY = "The cloud answered with nothing. Try asking again."
+        const val CAPPED = "That took more steps than I allow in one go, so I stopped. Nothing is half done: anything that changes something waits for your yes."
         const val HINT = "I didn't quite get that. Try: open Clock, limit an app to 30 min, or how much did I use my phone today."
         private fun Source.chip() = when (this) { Source.ON_DEVICE, Source.LOCAL -> "on phone"; Source.CLOUD -> "cloud"; Source.NONE -> "" }
     }
