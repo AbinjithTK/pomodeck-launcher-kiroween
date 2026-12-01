@@ -128,6 +128,7 @@ fun HomeScreen(
     onHideClock: (clock: Boolean) -> Unit = {},
     digest: DigestViewModel? = null,
     quickMenu: QuickMenuHost? = null,
+    onStopTalk: () -> Unit = {},
 ) {
     val still = reducedMotion()
     androidx.compose.runtime.LaunchedEffect(Unit) { widgets.refresh() }
@@ -343,6 +344,7 @@ fun HomeScreen(
             onFaceTap = onAsk,
             onFaceLong = onOpenDeck,
             side = state.look.side,
+            onStopTalk = onStopTalk,
             quick = quick,
             menu = quickMenu,
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()

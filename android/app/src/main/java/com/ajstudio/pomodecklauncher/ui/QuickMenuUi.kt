@@ -5,6 +5,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -69,7 +68,7 @@ private val Tile = Color(0xFF141922)
 private val Muted = Color(0xFF8B95A5)
 private val Scrim = Color(0x99040507)
 
-/** The menu on home: an arc of buttons next to Pomo, or a list at large text or with a screen reader. */
+/** The menu on home: an arc of buttons next to Pomo, or a list at large text or with a screen reader. The items spring out from Pomo. */
 @Composable
 internal fun PomoQuickMenu(
     open: Boolean,
@@ -82,7 +81,12 @@ internal fun PomoQuickMenu(
     onChoose: (QuickItem) -> Unit,
     onClose: () -> Unit,
 ) {
-    val p by animateFloatAsState(if (open) 1f else 0f, if (still) snap() else tween(200), label = "quickmenu")
+    // Opening is one spring that settles once (a little past 1, then back). Closing is a short fade.
+    val p by animateFloatAsState(
+        if (open) 1f else 0f,
+        if (still) snap() else if (open) spring(dampingRatio = 0.8f, stiffness = 420f) else tween(140),
+        label = "quickmenu",
+    )
     if (!open && p == 0f) return
     val ctx = LocalContext.current
     val reader = remember(open) { (ctx.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager)?.isTouchExplorationEnabled == true }
@@ -98,18 +102,21 @@ internal fun PomoQuickMenu(
     LaunchedEffect(open, host.state) { if (open && !reader) { delay(8_000); onClose() } }
     Box(
         Modifier.fillMaxSize()
-            .graphicsLayer {
-                alpha = p
-                val s = 0.92f + 0.08f * p
-                scaleX = s; scaleY = s
-                transformOrigin = TransformOrigin(anchorXdp / widthDp, anchorYdp / heightDp)
-            }
+            .graphicsLayer { alpha = p.coerceIn(0f, 1f) }
             .semantics { contentDescription = "Pomo quick menu, ${items.size} items" },
     ) {
         Box(Modifier.fillMaxSize().background(Scrim).pointerInput(Unit) { detectTapGestures { onClose() } })
         layout.slots.forEachIndexed { n, slot ->
             val item = items[n]
             val on = item.on
+            val tint = if (on) Green else TextMain
+            // Each item leaves Pomo a little after the one before it. With reduced motion they simply appear.
+            val k = if (still) p.coerceIn(0f, 1f) else (p * 1.18f - n * 0.04f).coerceIn(0f, 1.06f)
+            fun at(from: Float, to: Float) = (from + (to - from) * k).dp
+            val pop = Modifier.graphicsLayer {
+                val s = 0.4f + 0.6f * k.coerceAtMost(1f)
+                scaleX = s; scaleY = s; alpha = k.coerceIn(0f, 1f)
+            }
             val a11y = Modifier.semantics(mergeDescendants = true) {
                 contentDescription = item.description
                 role = if (item.kind == QuickKind.SWITCH) Role.Switch else Role.Button
@@ -117,27 +124,32 @@ internal fun PomoQuickMenu(
             }
             if (layout.mode == QuickMenu.Mode.LIST) {
                 Row(
-                    Modifier.offset(slot.touch.l.dp, slot.touch.t.dp).size(slot.touch.w.dp, slot.touch.h.dp)
+                    Modifier.offset(at(anchorXdp - slot.touch.w / 2, slot.touch.l), at(anchorYdp - slot.touch.h / 2, slot.touch.t))
+                        .size(slot.touch.w.dp, slot.touch.h.dp).then(pop)
                         .clip(RoundedCornerShape(28.dp)).background(Tile)
                         .border(if (on) 2.dp else 0.dp, if (on) Green else Color.Transparent, RoundedCornerShape(28.dp))
                         .then(a11y).clickable(role = Role.Button) { onChoose(item) }
                         .padding(horizontal = 18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    QuickItemGlyph(item.id, tint, Modifier.size(24.dp))
+                    Spacer(Modifier.width(12.dp))
                     Text(item.label, color = TextMain, style = PomoText.BodyStrong)
                     Spacer(Modifier.weight(1f))
                     if (item.state.isNotEmpty()) Text(item.state, color = if (on) Green else Muted, style = PomoText.Small)
                 }
             } else {
                 Box(
-                    Modifier.offset(slot.button.l.dp, slot.button.t.dp).size(slot.button.w.dp, slot.button.h.dp)
+                    Modifier.offset(at(anchorXdp - slot.button.w / 2, slot.button.l), at(anchorYdp - slot.button.h / 2, slot.button.t))
+                        .size(slot.button.w.dp, slot.button.h.dp).then(pop)
                         .clip(CircleShape).background(Tile)
                         .border(if (on) 2.dp else 1.dp, if (on) Green else Separator, CircleShape)
                         .then(a11y).clickable(role = Role.Button) { onChoose(item) },
                     contentAlignment = Alignment.Center,
-                ) { Text(item.label.take(1), color = if (on) Green else TextMain, style = PomoText.BodyStrong) }
+                ) { QuickItemGlyph(item.id, tint, Modifier.size(26.dp)) }
                 Box(
                     Modifier.offset(slot.label.l.dp, slot.label.t.dp).size(slot.label.w.dp, slot.label.h.dp)
+                        .graphicsLayer { alpha = ((k - 0.55f) / 0.45f).coerceIn(0f, 1f) }
                         .clickable { onChoose(item) },
                     contentAlignment = if (slot.label.l > slot.button.l) Alignment.CenterStart else Alignment.CenterEnd,
                 ) {

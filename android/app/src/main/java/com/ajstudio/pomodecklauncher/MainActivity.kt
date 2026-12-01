@@ -160,6 +160,7 @@ class MainActivity : ComponentActivity() {
                 widgets = widgetsVm,
                 digest = digestVm,
                 onHideClock = vm::hideClock,
+                onStopTalk = { vm.stopLive(com.ajstudio.pomodecklauncher.domain.StopReason.USER_TAP) },
                 edit = remember { com.ajstudio.pomodecklauncher.home.EditActions(start = { vm.setEditing(true) }, commit = vm::commitLayout, undo = vm::undoLayout, done = { vm.setEditing(false) }, caps = vm::setCaps) },
                 onRenameSection = vm::renameSection,
             )
@@ -205,7 +206,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        vm.stopLive()
+        // A pause alone no longer ends Talk (a popup or the shade pauses the launcher too); see HomeViewModel.onActivityPause.
+        vm.onActivityPause()
         com.ajstudio.pomodecklauncher.overlay.OverlayControl.setLauncherInFront(false)
         super.onPause()
     }

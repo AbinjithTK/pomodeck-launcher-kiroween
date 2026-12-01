@@ -5,6 +5,7 @@ import com.ajstudio.pomodecklauncher.BuildConfig
 import com.ajstudio.pomodecklauncher.ai.HybridAi
 import com.ajstudio.pomodecklauncher.domain.FaceSignal
 import com.ajstudio.pomodecklauncher.domain.LivePrompt
+import com.ajstudio.pomodecklauncher.domain.StopReason
 import com.ajstudio.pomodecklauncher.domain.VoiceCopy
 import com.google.firebase.Firebase
 import kotlinx.coroutines.CoroutineScope
@@ -55,13 +56,13 @@ class VoiceSession(private val onEnded: (String?) -> Unit) {
             session = s
             s.startAudioConversation(liveAudioConversationConfig {
                 transcriptHandler = { _, out -> out?.text?.takeIf { it.isNotBlank() }?.let { driver.say(it) } }
-                goAwayHandler = { stop(); onEnded(null) }
+                goAwayHandler = { stop(StopReason.SERVER_END); onEnded(null) }
             })
             FaceSignal.listening.value = true
             null
         } catch (e: Exception) {
             com.ajstudio.pomodecklauncher.ai.AiDiag.d { "live start failed model=${BuildConfig.LIVE_MODEL}: " + com.ajstudio.pomodecklauncher.ai.AiDiag.why(e) }
-            stop()
+            stop(StopReason.START_FAILED)
             when (com.ajstudio.pomodecklauncher.ai.CloudFail.of(e)) {
                 com.ajstudio.pomodecklauncher.ai.CloudFail.DENIED -> VoiceCopy.LIVE_DENIED
                 com.ajstudio.pomodecklauncher.ai.CloudFail.OFFLINE -> VoiceCopy.LIVE_OFFLINE
@@ -70,8 +71,9 @@ class VoiceSession(private val onEnded: (String?) -> Unit) {
         }
     }
 
-    fun stop() {
+    fun stop(reason: StopReason = StopReason.USER_TAP) {
         val s = session ?: run { FaceSignal.listening.value = false; return }
+        com.ajstudio.pomodecklauncher.ai.AiDiag.d { "voice stop: " + reason.text + "; called from " + Throwable().stackTrace.drop(1).take(4).joinToString(" < ") { it.className.substringAfterLast('.') + "." + it.methodName } }
         session = null
         runCatching { s.stopAudioConversation() }
         scope.launch { runCatching { s.close() } }

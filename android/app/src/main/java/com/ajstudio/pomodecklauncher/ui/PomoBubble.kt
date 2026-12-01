@@ -1,6 +1,9 @@
 package com.ajstudio.pomodecklauncher.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.draw.clip
+import com.ajstudio.pomodecklauncher.domain.HoldCue
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -122,6 +125,7 @@ fun PomoLayer(
     onFaceLong: () -> Unit,
     onSubmit: (String) -> Unit,
     side: com.ajstudio.pomodecklauncher.domain.Side,
+    onStopTalk: () -> Unit = {},
     modifier: Modifier = Modifier,
     quick: QuickBridge? = null,
     menu: QuickMenuHost? = null,
@@ -147,7 +151,8 @@ fun PomoLayer(
         var menuOpen by remember { mutableStateOf(false) }
         var menuAnchor by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-        val showing = say != null || askOpen || quickOpen || menuOpen
+        val listening by FaceSignal.listening.collectAsState()
+        val showing = say != null || askOpen || quickOpen || menuOpen || listening
         LaunchedEffect(askOpen) { if (!askOpen) askText = "" }
 
         // Pomo slides out of the edge to talk, and tucks back in when done: one smooth ease.
@@ -168,6 +173,20 @@ fun PomoLayer(
         }
         var pressed by remember { mutableStateOf(false) }
         var longHeld by remember { mutableStateOf(false) }
+        // The press-and-hold cue: a ring fills while the finger is down, light ticks on the way, then a pop at the threshold.
+        // Letting go early is a tap, and the ring rewinds. HoldCue holds the numbers.
+        val holdMs = androidx.compose.ui.platform.LocalViewConfiguration.current.longPressTimeoutMillis.toInt()
+        val hold = remember { Animatable(0f) }
+        val popT = remember { Animatable(1f) }
+        LaunchedEffect(pressed, dragX == null, menu != null) {
+            if (pressed && dragX == null && menu != null && !menuOpen) hold.animateTo(1f, tween(holdMs, easing = androidx.compose.animation.core.LinearEasing))
+            else hold.animateTo(0f, if (still) snap() else tween(180, easing = FastOutSlowInEasing))
+        }
+        LaunchedEffect(menu != null) {
+            androidx.compose.runtime.snapshotFlow { HoldCue.ticksDue(hold.value) }.collect { n ->
+                if (n in 1 until HoldCue.TICKS && pressed && !longHeld) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            }
+        }
         var typing by remember { mutableStateOf(false) }
         var noticing by remember { mutableStateOf(false) }
         var typeTick by remember { mutableIntStateOf(0) }
@@ -179,6 +198,7 @@ fun PomoLayer(
             onDismiss()
             menu?.onOpen?.invoke()
             menuOpen = true
+            scope.launch { hold.snapTo(0f); popT.snapTo(0f); popT.animateTo(1f, if (still) snap() else tween(340, easing = EaseOutQuint)) }
             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
         }
         fun choose(item: com.ajstudio.pomodecklauncher.domain.QuickItem) {
@@ -337,6 +357,21 @@ fun PomoLayer(
                 .background(Brush.radialGradient(listOf(Color(0x66000000), Color.Transparent)), CircleShape),
         )
 
+        // The hold ring (fills while the finger is down, bursts at the threshold) and the listening pulse.
+        Canvas(Modifier.offset { IntOffset((x - 10.dp.toPx()).roundToInt(), (y - 10.dp.toPx()).roundToInt()) }.size(face + 20.dp)) {
+            val c = center
+            val r = size.minDimension / 2 - 4.dp.toPx()
+            val pr = hold.value
+            if (pr > 0.01f) {
+                drawCircle(Color(0x33E8EAED), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+                drawArc(Green, -90f, 360f * pr, false, androidx.compose.ui.geometry.Offset(c.x - r, c.y - r), androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            }
+            val t = popT.value
+            if (t < 1f && !still) drawCircle(Green.copy(alpha = (1f - t) * 0.85f), r + t * 22.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(((1f - t) * 3f + 1f).dp.toPx()))
+        }
+        if (listening) ListenRing(still, Modifier.offset { IntOffset((x - 10.dp.toPx()).roundToInt(), (y - 10.dp.toPx()).roundToInt()) }.size(face + 20.dp))
+
         // The face. The Rive view is an Android View that swallows touches, so a plain
         // Compose layer sits on top of it and takes the taps and drags.
         Box(
@@ -346,7 +381,9 @@ fun PomoLayer(
                     val sp = PomoPoseRules.speakPose(clock, PomoPoseRules.WORDS_PER_SEC, rampAnim.value)
                     val lk = PomoPoseRules.lookPose(if (onRight) -1f else 1f, lookAnim.value)
                     val s = swell.value * PomoMotion.breath(clock, asleep) * pressAnim.value * moodDip.value * sp.scale
-                    scaleX = s; scaleY = s
+                    val sq = HoldCue.squash(hold.value, still)
+                    val bump = 1f + HoldCue.popBump(popT.value, still)
+                    scaleX = s * sq.first * bump; scaleY = s * sq.second * bump
                     translationX = (sp.dx + lk.dx) * density.density
                     translationY = (sp.dy + lk.dy + liftAnim.value) * density.density
                     rotationZ = sp.rot + lk.rot + lean.value
@@ -402,6 +439,27 @@ fun PomoLayer(
                         ty = (ty + drag.y).coerceIn(0f, maxY)
                     }
                 })
+        }
+        if (listening) {
+            // Listening label and a big Stop, beside Pomo and away from the screen edge.
+            val w = 172.dp
+            val wPx = with(density) { w.toPx() }
+            Row(
+                Modifier.offset { IntOffset((if (onRight) x - wPx - margin else x + facePx + margin).roundToInt(), (y + facePx / 2 - 28.dp.toPx()).roundToInt()) }
+                    .size(w, 56.dp).shadow(8.dp, RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp)).background(Color(0xFF141922))
+                    .border(2.dp, Green, RoundedCornerShape(28.dp))
+                    .semantics { contentDescription = "Pomo is listening. Stop" }
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { onStopTalk() }
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(22.dp).background(Green, RoundedCornerShape(5.dp)))
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Stop", color = TextMain, style = PomoText.BodyStrong)
+                    Text("Listening", color = Green, style = PomoText.Small)
+                }
+            }
         }
         if (menu != null) {
             val d = density.density
@@ -597,4 +655,21 @@ private fun BubblePill(label: String, primary: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
     )
+}
+
+
+/** The soft pulsing ring while Talk is live. With reduced motion it is a still ring. The SDK owns the microphone and gives no level, so the pulse is paced by time. */
+@Composable
+private fun ListenRing(still: Boolean, modifier: Modifier) {
+    val t = if (still) 0f else androidx.compose.animation.core.rememberInfiniteTransition(label = "listen").animateFloat(
+        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(1500, easing = androidx.compose.animation.core.LinearEasing)), label = "pulse",
+    ).value
+    Canvas(modifier) {
+        val r = size.minDimension / 2 - 4.dp.toPx()
+        if (!still) repeat(2) { i ->
+            val ph = (t + i * 0.5f) % 1f
+            drawCircle(Green.copy(alpha = 0.5f * (1f - ph)), r + ph * 14.dp.toPx(), center, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+        }
+        drawCircle(Green.copy(alpha = 0.9f), r, center, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+    }
 }

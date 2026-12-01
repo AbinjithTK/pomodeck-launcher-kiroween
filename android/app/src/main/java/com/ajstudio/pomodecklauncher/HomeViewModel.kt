@@ -1314,24 +1314,46 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun startLive() {
         speaker?.stop()
-        val s = VoiceSession { stopLive() }
+        voice?.stop(com.ajstudio.pomodecklauncher.domain.StopReason.REPLACED)
+        val s = VoiceSession { stopLive(com.ajstudio.pomodecklauncher.domain.StopReason.SERVER_END) }
         voice = s
+        // The foreground microphone service keeps the session alive when the launcher is covered. Started first, from the visible launcher.
+        keepAlive = com.ajstudio.pomodecklauncher.voice.LiveVoiceService.start(ctx)
+        com.ajstudio.pomodecklauncher.voice.LiveControl.onStop = { viewModelScope.launch { stopLive(com.ajstudio.pomodecklauncher.domain.StopReason.NOTIFICATION) } }
         viewModelScope.launch {
             val err = s.start()
             com.ajstudio.pomodecklauncher.ai.AiDiag.d { "live start result: " + (err ?: "running") }
             // The quick menu has no note row, so the reason is also said on home.
-            if (err != null) { voice = null; liveNote = err; say(err, Kind.REPLY, listOf(SayButton("OK", SayAction.Dismiss)), mood = Mood.CONCERNED, ttlMs = 10_000) }
+            if (err != null) { voice = null; releaseKeepAlive(); liveNote = err; say(err, Kind.REPLY, listOf(SayButton("OK", SayAction.Dismiss)), mood = Mood.CONCERNED, ttlMs = 10_000) }
             refreshDeck()
         }
     }
 
-    /** Also called when the launcher leaves the screen: the microphone never stays open in the background. */
-    fun stopLive() {
-        voice?.stop(); voice = null
+    /** True while the foreground microphone service holds the session open. */
+    private var keepAlive = false
+
+    private fun releaseKeepAlive() {
+        keepAlive = false
+        com.ajstudio.pomodecklauncher.voice.LiveControl.onStop = null
+        com.ajstudio.pomodecklauncher.voice.LiveVoiceService.stop(ctx)
+    }
+
+    /** The one way a session ends. [reason] is logged in diagnosis builds. */
+    fun stopLive(reason: com.ajstudio.pomodecklauncher.domain.StopReason = com.ajstudio.pomodecklauncher.domain.StopReason.USER_TAP) {
+        voice?.stop(reason); voice = null
+        releaseKeepAlive()
         refreshDeck()
     }
 
-    override fun onCleared() { voice?.stop(); speaker?.shutdown(); super.onCleared() }
+    /** The launcher was covered. A live session goes on while the foreground service holds the microphone; otherwise it ends and says why. */
+    fun onActivityPause() {
+        if (voice == null) return
+        val why = com.ajstudio.pomodecklauncher.domain.LiveStop.onActivityPause(keepAlive)
+        com.ajstudio.pomodecklauncher.ai.AiDiag.d { "activity paused while live: keepAlive=$keepAlive => " + (why?.text ?: "session continues") }
+        if (why != null) stopLive(why)
+    }
+
+    override fun onCleared() { voice?.stop(com.ajstudio.pomodecklauncher.domain.StopReason.DESTROYED); releaseKeepAlive(); speaker?.shutdown(); super.onCleared() }
 
     fun setCheckins(on: Boolean) = deckWork {
         store.setMeta(com.ajstudio.pomodecklauncher.domain.CheckIn.KEY_ON, if (on) "1" else "0")
@@ -1388,6 +1410,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     focusUntil = com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta(QUICK_FOCUS_UNTIL)),
                     onTop = OverlayState.isOn(store::meta),
                     voiceReady = com.ajstudio.pomodecklauncher.ai.HybridAi.configured,
+                    live = voice?.active == true,
                 )
             }
         }

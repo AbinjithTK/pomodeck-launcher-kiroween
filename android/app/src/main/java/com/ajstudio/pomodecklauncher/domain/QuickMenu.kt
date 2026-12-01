@@ -37,6 +37,8 @@ data class QuickState(
     val voiceReady: Boolean = true,
     /** The floating Pomo swaps On top for Hide today. */
     val floating: Boolean = false,
+    /** Live voice is running: Talk shows "Listening" and picking it again stops it. */
+    val live: Boolean = false,
 )
 
 object QuickMenu {
@@ -52,7 +54,7 @@ object QuickMenu {
         val focusState = if (running) "Ends " + clock.format(Instant.ofEpochMilli(s.focusUntil).atZone(s.zone)) else "$FOCUS_MINUTES min"
         val list = mutableListOf<QuickItem>()
         list += go(QuickId.CHAT, "Chat")
-        if (s.voiceReady) list += go(QuickId.TALK, "Talk")
+        if (s.voiceReady) list += if (s.live) QuickItem(QuickId.TALK, "Talk", "Listening", QuickKind.GO, true, "Talk, listening. Double tap to stop") else go(QuickId.TALK, "Talk")
         list += QuickItem(
             QuickId.FOCUS, "Focus", focusState, QuickKind.GO, running,
             if (running) "Focus, $focusState. Double tap to end the round" else "Focus, $FOCUS_MINUTES minutes. Double tap to start",
