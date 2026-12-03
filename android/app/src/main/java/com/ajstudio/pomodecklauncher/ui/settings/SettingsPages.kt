@@ -129,6 +129,8 @@ internal fun HomeMorePage(look: LookPrefs, vm: HomeViewModel) {
             Rule()
             SettingRow("show_date") { Toggle(look.showDate, SettingsMap.byId("show_date").label) { vm.setLook(look.copy(showDate = it)) } }
             Rule()
+            SettingRow("graveyard_theme") { Toggle(look.graveyard, SettingsMap.byId("graveyard_theme").label) { vm.setLook(look.copy(graveyard = it)) } }
+            Rule()
             SettingRow("backup", below = {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton("Save", primary = false) { vm.onPickExport?.invoke() }

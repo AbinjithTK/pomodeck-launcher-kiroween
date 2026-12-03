@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
                 digest = digestVm,
                 onHideClock = vm::hideClock,
                 onStopTalk = { vm.stopLive(com.ajstudio.pomodecklauncher.domain.StopReason.USER_TAP) },
+                onGraveChanged = vm::refreshApps,
                 edit = remember { com.ajstudio.pomodecklauncher.home.EditActions(start = { vm.setEditing(true) }, commit = vm::commitLayout, undo = vm::undoLayout, done = { vm.setEditing(false) }, caps = vm::setCaps) },
                 onRenameSection = vm::renameSection,
             )

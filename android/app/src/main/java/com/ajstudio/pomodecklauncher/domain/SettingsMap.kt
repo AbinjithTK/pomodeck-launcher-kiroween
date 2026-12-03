@@ -43,6 +43,7 @@ object SettingsMap {
 
         SettingsEntry("show_clock", SettingsSection.HOME, "Show clock", "Hold the clock on home to hide it.", more = true),
         SettingsEntry("show_date", SettingsSection.HOME, "Show date", "With clock and date off, your apps move up.", more = true),
+        SettingsEntry("graveyard_theme", SettingsSection.HOME, "Graveyard theme", "Night graveyard behind your apps, and a carved tomato Pomo. Off is the plain dark home.", more = true),
 
         SettingsEntry("pomo_name", SettingsSection.POMO, "Pomo's name", "Pomo answers to this. Stays on this phone."),
         SettingsEntry("pomo_side", SettingsSection.POMO, "Where Pomo sits", "Left or right of home."),

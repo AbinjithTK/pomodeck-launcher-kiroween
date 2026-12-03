@@ -60,6 +60,7 @@ class PomoOverlayService : Service() {
     private var bubbleLp: WindowManager.LayoutParams? = null
     private var rive: RiveAnimationView? = null
     private var newFace = false
+    private var pumpkin: com.ajstudio.pomodecklauncher.ui.PumpkinView? = null
     private var line: FrameLayout? = null
     private var ask: LinearLayout? = null
     private var anim: ValueAnimator? = null
@@ -158,8 +159,11 @@ class PomoOverlayService : Service() {
             }
             contentDescription = "Pomo. Tap to open the panel, hold to ask, drag to move."
         }
+        // Graveyard theme: the carved tomato, drawn by a plain view. Otherwise the Rive face.
+        val graveyard = store.meta("look.graveyard") != "0"
+        pumpkin = if (graveyard) com.ajstudio.pomodecklauncher.ui.PumpkinView(this) else null
         // The Rive view swallows touches, so a plain view on top takes the taps and drags.
-        val face = runCatching {
+        val face = if (graveyard) null else runCatching {
             RiveAnimationView(android.view.ContextThemeWrapper(this, R.style.Theme_PomoLauncher)).apply {
                 if (newRes != 0) setRiveResource(newRes, artboardName = "PomoLauncher", stateMachineName = "State Machine 1",
                     autoplay = true, autoBind = true, fit = Fit.CONTAIN)
@@ -168,7 +172,11 @@ class PomoOverlayService : Service() {
         }.getOrNull()
         rive = face
         newFace = newRes != 0
-        if (face != null) root.addView(face, FrameLayout.LayoutParams(if (newFace) size else (size * 1.3f).roundToInt(), if (newFace) size else (size * 1.3f).roundToInt(), Gravity.CENTER))
+        val pk = pumpkin
+        if (pk != null) {
+            root.background = null; root.clipToOutline = false
+            root.addView(pk, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+        } else if (face != null) root.addView(face, FrameLayout.LayoutParams(if (newFace) size else (size * 1.3f).roundToInt(), if (newFace) size else (size * 1.3f).roundToInt(), Gravity.CENTER))
         else root.addView(View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(RED) } },
             FrameLayout.LayoutParams((size * 0.7f).roundToInt(), (size * 0.7f).roundToInt(), Gravity.CENTER))
         val touch = View(this)
@@ -437,6 +445,7 @@ class PomoOverlayService : Service() {
     // --- Rive ---
 
     private fun playRive(clip: String) {
+        pumpkin?.let { it.play(if (clip == "work") FaceMood.THINKING else if (clip == "sleep") FaceMood.SLEEPY else FaceMood.NEUTRAL); return }
         runCatching {
             val v = rive ?: return
             if (newFace) {
@@ -447,12 +456,12 @@ class PomoOverlayService : Service() {
             } else { v.stop(); v.play(clip, Loop.LOOP) }
         }
     }
-    private fun pauseRive() { runCatching { rive?.stop() } }
+    private fun pauseRive() { pumpkin?.pause(); runCatching { rive?.stop() } }
 
     private fun removeBubble() {
         pauseRive()
         bubble?.let { v -> runCatching { wm.removeViewImmediate(v) } }
-        bubble = null; bubbleLp = null; rive = null
+        bubble = null; bubbleLp = null; rive = null; pumpkin = null
     }
 
     private fun removeLine() {

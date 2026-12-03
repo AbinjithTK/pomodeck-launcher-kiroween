@@ -12,7 +12,7 @@ class SettingsMapTest {
         val ids = all.map { it.id }
         assertEquals("duplicate ids", ids.size, ids.toSet().size)
         assertTrue("missing: ${SettingsMap.OLD_IDS - ids.toSet()}", ids.containsAll(SettingsMap.OLD_IDS))
-        assertEquals("only Version is new", listOf("version"), ids - SettingsMap.OLD_IDS.toSet())
+        assertEquals("only Version and the Graveyard theme are new", setOf("version", "graveyard_theme"), (ids - SettingsMap.OLD_IDS.toSet()).toSet())
         assertEquals(35, SettingsMap.OLD_IDS.size)
         assertTrue("live voice moved to chat", "live" !in ids)
     }

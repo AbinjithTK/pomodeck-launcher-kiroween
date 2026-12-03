@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Process
 import android.provider.Settings
+import com.ajstudio.pomodecklauncher.domain.Graveyard
 
 /**
  * Ghost apps: apps you have not opened for a while fade to a ghost in their own spot.
@@ -47,6 +48,25 @@ object Ghosts {
             if (last < cutoff) out[pkg] = last
         }
         return out
+    }
+
+    /** Apps resting in the graveyard: unused for 21 days or more, looking back a year. Empty without Usage access. */
+    fun graves(c: Context, apps: List<AppEntry>): List<Graveyard.Grave> {
+        if (!hasAccess(c)) return emptyList()
+        val now = System.currentTimeMillis()
+        val usm = c.getSystemService(UsageStatsManager::class.java)
+        val stats = usm.queryAndAggregateUsageStats(now - 365 * DAY, now)
+        val kept = keptSet(c)
+        val pm = c.packageManager
+        val out = ArrayList<Graveyard.Grave>()
+        for (app in apps) {
+            val pkg = app.component.packageName
+            if (pkg == c.packageName) continue
+            val installed = runCatching { pm.getPackageInfo(pkg, 0).firstInstallTime }.getOrDefault(0L)
+            val last = stats[pkg]?.lastTimeUsed ?: 0L
+            if (Graveyard.isUnused(last, installed, now, pkg in kept)) out.add(Graveyard.Grave(pkg, app.label, last))
+        }
+        return Graveyard.sorted(out)
     }
 
     /** "Bring back": the user wants this app solid even if it stays unused. */

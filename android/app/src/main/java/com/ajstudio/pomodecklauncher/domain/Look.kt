@@ -32,19 +32,22 @@ data class LookPrefs(
     /** The big time and the date line on the first page. Each can be hidden; both come back from the Deck. */
     val showClock: Boolean = true,
     val showDate: Boolean = true,
+    /** The living graveyard behind home, and Pomo as a carved tomato. Off is the plain dark home. */
+    val graveyard: Boolean = true,
 ) {
     fun toMap(): Map<String, String> = mapOf(
         "look.icons" to icons.name, "look.columns" to columns.toString(), "look.side" to side.name,
         "look.ghosts" to ghosts.name, "look.halloween" to if (halloween) "1" else "0",
         "look.layout" to layout.name, "look.sectionCap" to Sections.clampCap(sectionCap).toString(),
         "look.clock" to if (showClock) "1" else "0", "look.date" to if (showDate) "1" else "0",
+        "look.graveyard" to if (graveyard) "1" else "0",
     )
 
     /** One tap to calm everything: no ghosts, no spooky style. Haunted apps are cleared by the caller. */
     fun hauntingOff() = copy(ghosts = GhostMode.LEAVE, halloween = false)
 
     companion object {
-        val KEYS = listOf("look.icons", "look.columns", "look.side", "look.ghosts", "look.halloween", "look.layout", "look.sectionCap", "look.clock", "look.date")
+        val KEYS = listOf("look.icons", "look.columns", "look.side", "look.ghosts", "look.halloween", "look.layout", "look.sectionCap", "look.clock", "look.date", "look.graveyard")
 
         fun from(get: (String) -> String?): LookPrefs {
             val d = LookPrefs()
@@ -58,6 +61,7 @@ data class LookPrefs(
                 sectionCap = Sections.clampCap(get("look.sectionCap")?.toIntOrNull() ?: d.sectionCap),
                 showClock = get("look.clock")?.let { it != "0" } ?: d.showClock,
                 showDate = get("look.date")?.let { it != "0" } ?: d.showDate,
+                graveyard = get("look.graveyard")?.let { it != "0" } ?: d.graveyard,
             )
         }
     }

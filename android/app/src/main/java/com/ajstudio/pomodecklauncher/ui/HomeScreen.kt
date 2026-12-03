@@ -129,8 +129,13 @@ fun HomeScreen(
     digest: DigestViewModel? = null,
     quickMenu: QuickMenuHost? = null,
     onStopTalk: () -> Unit = {},
+    onGraveChanged: () -> Unit = {},
 ) {
     val still = reducedMotion()
+    androidx.compose.runtime.SideEffect { GraveyardTheme.on.value = state.look.graveyard }
+    var graveOpen by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(graveOpen) { HomeCover.covered.value = graveOpen }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { HomeCover.covered.value = false } }
     androidx.compose.runtime.LaunchedEffect(Unit) { widgets.refresh() }
     // The digest page is the last page, and only while the digest is on, allowed by the phone, and has apps chosen.
     val digestFlow = remember(digest) { digest?.ui ?: kotlinx.coroutines.flow.MutableStateFlow(DigestUi()) }
@@ -199,6 +204,7 @@ fun HomeScreen(
                 }
             },
     ) {
+        GraveyardWorld(com.ajstudio.pomodecklauncher.domain.Graveyard.worldMode(state.look.graveyard, still))
         if (state.editing) {
             val wm = widgets.mode
             val drawBar: (@Composable () -> Unit)? = if (wm is WMode.Draw) ({ WidgetDrawBar(widgets, wm.page) }) else null
@@ -317,7 +323,10 @@ fun HomeScreen(
                             }
                         }
                     }
-                    PageDots(total, pager.currentPage)
+                    Box(Modifier.fillMaxWidth()) {
+                        PageDots(total, pager.currentPage)
+                        if (state.look.graveyard) GraveButton(Modifier.align(Alignment.CenterStart).padding(start = 12.dp)) { graveOpen = true }
+                    }
                 }
             }
             EssentialsBar(state.essentials, editing = false, onTap = { id -> when (id) { Essential.DECK -> onOpenDeck(); Essential.ASK -> onAsk(); else -> searching = true } })
@@ -334,7 +343,9 @@ fun HomeScreen(
             onClose = { searching = false }, still = still, onOpenDeck = { searching = false; onOpenDeck() },
         )
 
-        if (!state.editing) PomoLayer(
+        if (graveOpen) AppGraveyardScreen(state.all, onChanged = onGraveChanged, onClose = { graveOpen = false })
+
+        if (!state.editing && !graveOpen) PomoLayer(
             say = state.say,
             asking = state.asking,
             askOpen = state.askOpen,

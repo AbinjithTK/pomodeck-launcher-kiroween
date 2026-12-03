@@ -358,17 +358,19 @@ fun PomoLayer(
         )
 
         // The hold ring (fills while the finger is down, bursts at the threshold) and the listening pulse.
+        // In the graveyard theme the ring is candle light, the same warm orange as the carved face.
+        val ringColor = if (GraveyardTheme.on.collectAsState().value) Candle else Green
         Canvas(Modifier.offset { IntOffset((x - 10.dp.toPx()).roundToInt(), (y - 10.dp.toPx()).roundToInt()) }.size(face + 20.dp)) {
             val c = center
             val r = size.minDimension / 2 - 4.dp.toPx()
             val pr = hold.value
             if (pr > 0.01f) {
                 drawCircle(Color(0x33E8EAED), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
-                drawArc(Green, -90f, 360f * pr, false, androidx.compose.ui.geometry.Offset(c.x - r, c.y - r), androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+                drawArc(ringColor, -90f, 360f * pr, false, androidx.compose.ui.geometry.Offset(c.x - r, c.y - r), androidx.compose.ui.geometry.Size(2 * r, 2 * r),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
             }
             val t = popT.value
-            if (t < 1f && !still) drawCircle(Green.copy(alpha = (1f - t) * 0.85f), r + t * 22.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(((1f - t) * 3f + 1f).dp.toPx()))
+            if (t < 1f && !still) drawCircle(ringColor.copy(alpha = (1f - t) * 0.85f), r + t * 22.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(((1f - t) * 3f + 1f).dp.toPx()))
         }
         if (listening) ListenRing(still, Modifier.offset { IntOffset((x - 10.dp.toPx()).roundToInt(), (y - 10.dp.toPx()).roundToInt()) }.size(face + 20.dp))
 
@@ -389,7 +391,7 @@ fun PomoLayer(
                     rotationZ = sp.rot + lk.rot + lean.value
                 }
                 .shadow(10.dp, CircleShape)
-                .border(2.dp, if (showing) Green.copy(alpha = 0.7f) else Separator, CircleShape),
+                .border(2.dp, if (showing) ringColor.copy(alpha = 0.7f) else Separator, CircleShape),
         ) {
             PomoFace(mood = say?.mood, size = face, asking = asking, live = (clockOn || showing) && !still && resumed)
             Box(Modifier.size(face)
@@ -483,7 +485,9 @@ private fun SayInside(say: Say, onAction: (SayAction) -> Unit, still: Boolean) {
     // A placeholder ("Let me think...") has no words to mouth; the face already looks thoughtful.
     val mouthed = !still && !say.text.startsWith("Let me think")
     // The original face has no mouth: only a face file that has one gets per-letter shapes. The old face sways slowly instead.
-    val hasMouth = FaceBackend.hasNewFace(androidx.compose.ui.platform.LocalContext.current)
+    // The carved tomato has a mouth of its own, so the graveyard theme always lip-syncs.
+    val pumpkin by GraveyardTheme.on.collectAsState()
+    val hasMouth = pumpkin || FaceBackend.hasNewFace(androidx.compose.ui.platform.LocalContext.current)
     LaunchedEffect(say.at, say.text) {
         if (mouthed) FaceSignal.speaking.value = true
         while (shown < say.text.length) {
