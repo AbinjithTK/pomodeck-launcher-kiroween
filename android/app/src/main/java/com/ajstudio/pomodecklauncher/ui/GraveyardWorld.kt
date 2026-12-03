@@ -141,7 +141,6 @@ private class Scene(val size: Size, d: androidx.compose.ui.unit.Density, val mov
         val gy = 0.668f * h
         headstone(0.26f * w, gy, 15 * dp, 22 * dp, -5f)
         headstone(0.70f * w, gy + 2 * dp, 15 * dp, 22 * dp, 6f)
-        deadTree(0.90f * w, 0.082f * h, 15 * dp, rnd)
     }
 
     /** Plain dark soil, a few pieces of decor, two shrubs, then a fade into shadow at both edges. */

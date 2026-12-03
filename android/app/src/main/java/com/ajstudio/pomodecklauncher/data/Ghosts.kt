@@ -64,10 +64,17 @@ object Ghosts {
             if (pkg == c.packageName) continue
             val installed = runCatching { pm.getPackageInfo(pkg, 0).firstInstallTime }.getOrDefault(0L)
             val last = stats[pkg]?.lastTimeUsed ?: 0L
-            if (Graveyard.isUnused(last, installed, now, pkg in kept)) out.add(Graveyard.Grave(pkg, app.label, last))
+            if (Graveyard.isUnused(last, installed, now, pkg in kept)) out.add(Graveyard.Grave(pkg, app.label, last, sizeOf(c, pkg)))
         }
         return Graveyard.sorted(out)
     }
+
+    /** App, data and cache bytes for one app. Usage access is enough to read another app's size. -1 if the phone refuses. */
+    private fun sizeOf(c: Context, pkg: String): Long = runCatching {
+        val ssm = c.getSystemService(android.app.usage.StorageStatsManager::class.java)
+        val s = ssm.queryStatsForPackage(android.os.storage.StorageManager.UUID_DEFAULT, pkg, Process.myUserHandle())
+        s.appBytes + s.dataBytes + s.cacheBytes
+    }.getOrDefault(-1L)
 
     /** "Bring back": the user wants this app solid even if it stays unused. */
     fun keep(c: Context, pkg: String) {

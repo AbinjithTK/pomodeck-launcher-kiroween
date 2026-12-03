@@ -268,7 +268,7 @@ fun HomeScreen(
                         if (digestPage && digestUi != null && page == total - 1) DigestPage(digestUi, state.all, onLaunch) else
                         if (page >= pages.size) WidgetPage(widgets, page - pages.size, false, still) else
                         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                            if (page == 0) Clock(state.look, onHideClock)
+                            if (page == 0) Clock(state.look, onHideClock, animate = !still)
                             val top = if (page == 0) clockH else 0.dp
                             val items = pages[page]
                             // Sections: page one is a few short rows with a small name above each. The saved order is untouched.
@@ -386,12 +386,21 @@ internal fun PageDots(count: Int, current: Int) {
 }
 
 @Composable
-internal fun Clock(look: com.ajstudio.pomodecklauncher.domain.LookPrefs = com.ajstudio.pomodecklauncher.domain.LookPrefs(), onHide: ((clock: Boolean) -> Unit)? = null) {
+internal fun Clock(look: com.ajstudio.pomodecklauncher.domain.LookPrefs = com.ajstudio.pomodecklauncher.domain.LookPrefs(), onHide: ((clock: Boolean) -> Unit)? = null, animate: Boolean = false) {
     if (!look.showClock && !look.showDate) return
     val now by produceState(Date()) {
         while (true) { value = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) }
     }
     val h = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(look.showClock, look.showDate).dp
+    Box(Modifier.fillMaxWidth().height(h)) {
+    // The fallen clock tower sits in the empty space right of the time, only with the graveyard look on.
+    if (look.graveyard && look.showClock) {
+        val cal = remember(now) { java.util.Calendar.getInstance().apply { time = now } }
+        FallenClockTower(
+            cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), animate,
+            Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 2.dp).size(156.dp, 88.dp),
+        )
+    }
     Column(Modifier.height(h).padding(start = 6.dp, top = 26.dp)) {
         if (look.showClock) {
             val hold = if (onHide == null) Modifier else Modifier.combinedClickable(
@@ -405,6 +414,7 @@ internal fun Clock(look: com.ajstudio.pomodecklauncher.domain.LookPrefs = com.aj
             Spacer(Modifier.width(8.dp))
             Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now), style = PomoText.Small, color = TextMuted, maxLines = 1)
         }
+    }
     }
 }
 

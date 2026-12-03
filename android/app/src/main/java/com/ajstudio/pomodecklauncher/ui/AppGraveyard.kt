@@ -35,6 +35,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.sin
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -81,30 +93,32 @@ fun AppGraveyardScreen(apps: List<AppEntry>, onChanged: () -> Unit, onClose: () 
     val byPkg = remember(apps) { apps.associateBy { it.component.packageName } }
     val fmt = remember { SimpleDateFormat("d MMMM yyyy", Locale.getDefault()) }
 
+    val still = reducedMotion()
     Box(Modifier.fillMaxSize().background(Bg)) {
-        GraveyardWorld(Graveyard.WorldMode.STILL)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xB3040507), Color(0x80040507)))))
+        GraveyardScenery(animate = !still)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClose).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                     Text("Close", style = PomoText.Small, color = TextMuted)
                 }
             }
-            Column(Modifier.padding(horizontal = 20.dp)) {
+            Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp)) {
                 Text("App graveyard", style = PomoText.Title, color = TextMain)
-                Spacer(Modifier.size(4.dp))
-                Text("Apps you have not opened for ${Graveyard.UNUSED_DAYS} days rest here.", style = PomoText.Body, color = TextMuted)
+                Spacer(Modifier.size(6.dp))
+                val list = graves
+                val line = if (access && !list.isNullOrEmpty()) Graveyard.summary(list) else "Apps you have not opened for ${Graveyard.UNUSED_DAYS} days rest here."
+                Text(line, style = PomoText.Body, color = TextMuted)
             }
-            Spacer(Modifier.size(16.dp))
+            Spacer(Modifier.size(36.dp))
             val list = graves
             when {
                 !access -> Notice(Graveyard.NO_ACCESS, "Turn on Usage access") { ctx.startActivity(Ghosts.accessIntent(ctx)) }
                 list == null -> Unit
                 list.isEmpty() -> Notice(Graveyard.EMPTY, null) {}
                 else -> LazyVerticalGrid(
-                    GridCells.Fixed(2), Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+                    GridCells.Fixed(2), Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(36.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 48.dp),
                 ) {
                     items(list, key = { it.pkg }) { g ->
                         val app = byPkg[g.pkg]
@@ -120,9 +134,57 @@ fun AppGraveyardScreen(apps: List<AppEntry>, onChanged: () -> Unit, onClose: () 
     }
 }
 
+/**
+ * The page's setting, kept far back: a low hill under the title with a few small stones and a bare tree on it,
+ * the ground darkening toward the bottom, and fog drifting along the foot of the screen. Nothing sits behind text.
+ */
+@Composable
+private fun GraveyardScenery(animate: Boolean) {
+    val time = rememberSceneTime(animate, still = 5f, frameMs = 50L)
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize().graphicsLayer()) {
+        val w = size.width; val h = size.height; val d = density
+        val t = time.value
+        // A faint green haze high on the right, as if the tower's lamp were somewhere off the page.
+        drawCircle(Brush.radialGradient(listOf(Green.copy(alpha = 0.06f), Color.Transparent), Offset(w * 0.92f, h * 0.05f), w * 0.55f), w * 0.55f, Offset(w * 0.92f, h * 0.05f))
+        // The far hill, just under the title block.
+        val hillY = h * 0.215f
+        val hill = Path().apply {
+            moveTo(0f, hillY + 10 * d)
+            cubicTo(w * 0.25f, hillY - 8 * d, w * 0.55f, hillY + 14 * d, w * 0.78f, hillY - 2 * d)
+            cubicTo(w * 0.88f, hillY - 8 * d, w * 0.96f, hillY, w, hillY + 2 * d)
+            lineTo(w, hillY + 40 * d); lineTo(0f, hillY + 40 * d); close()
+        }
+        drawPath(hill, Brush.verticalGradient(listOf(Color(0xFF0C0F13), Bg), hillY - 8 * d, hillY + 40 * d))
+        val far = Color(0xFF151A21)
+        for ((fx, sz) in listOf(0.52f to 1f, 0.60f to 0.8f, 0.67f to 0.9f, 0.86f to 0.75f)) {
+            val x = w * fx; val y = hillY + (if (fx < 0.7f) 6f else -2f) * d
+            val sw = 6 * d * sz; val sh = 9 * d * sz
+            drawRoundRect(far, Offset(x - sw / 2, y - sh), Size(sw, sh), CornerRadius(sw / 2, sw / 2))
+        }
+        // A bare tree at the left end of the hill.
+        val tx = w * 0.14f; val ty = hillY + 4 * d
+        drawLine(far, Offset(tx, ty), Offset(tx + 2 * d, ty - 30 * d), strokeWidth = 2.4f * d, cap = StrokeCap.Round)
+        drawLine(far, Offset(tx + 1.5f * d, ty - 18 * d), Offset(tx - 9 * d, ty - 28 * d), strokeWidth = 1.5f * d, cap = StrokeCap.Round)
+        drawLine(far, Offset(tx + 1.8f * d, ty - 23 * d), Offset(tx + 11 * d, ty - 33 * d), strokeWidth = 1.3f * d, cap = StrokeCap.Round)
+        drawLine(far, Offset(tx - 5 * d, ty - 24 * d), Offset(tx - 8 * d, ty - 34 * d), strokeWidth = 1.0f * d, cap = StrokeCap.Round)
+        // Fog over the hill and along the bottom of the screen.
+        fog(w * 0.45f + (if (animate) sin(t * 0.06f) * 16 * d else 0f), hillY + 6 * d, w * 0.60f, 10 * d, 0.05f)
+        fog(w * 0.30f + (if (animate) sin(t * 0.05f + 1f) * 20 * d else 0f), h * 0.96f, w * 0.70f, 34 * d, 0.06f)
+        fog(w * 0.80f + (if (animate) sin(t * 0.04f + 3f) * 24 * d else 0f), h * 0.90f, w * 0.55f, 26 * d, 0.045f)
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.fog(cx: Float, cy: Float, halfW: Float, halfH: Float, a: Float) {
+    translate(cx, cy) {
+        scale(halfW / halfH, 1f, Offset.Zero) {
+            drawCircle(Brush.radialGradient(listOf(Color(0xFFC3CCD6).copy(alpha = a), Color.Transparent), Offset.Zero, halfH), halfH, Offset.Zero)
+        }
+    }
+}
+
 @Composable
 private fun Notice(text: String, action: String?, onAction: () -> Unit) {
-    Column(Modifier.padding(horizontal = 20.dp)) {
+    Column(Modifier.padding(horizontal = 24.dp)) {
         Text(text, style = PomoText.Body, color = TextMain)
         if (action != null) {
             Spacer(Modifier.size(16.dp))
@@ -140,20 +202,60 @@ private fun Stone(g: Graveyard.Grave, app: AppEntry?, lastOpened: String, onBack
     val icon by produceState<ImageBitmap?>(null, g.pkg) {
         value = if (app == null) null else withContext(Dispatchers.Default) { Apps.icon(ctx, app, TextMain.toArgb(), original = false) }
     }
-    // The same plain tile as home: dark plate, one-colour glyph, name under it.
-    val shape = RoundedCornerShape(PlateRadius)
-    Box(Modifier.fillMaxWidth().clip(shape).background(Surface2, shape)) {
-        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(34.dp)) }
+    // A headstone with a rounded top on a small mound of earth. The words stay upright and full contrast.
+    val tilt = remember(g.pkg) { ((g.pkg.hashCode() % 5) - 2) * 0.35f }
+    val size = Graveyard.sizeText(g.bytes)
+    Column(
+        Modifier.fillMaxWidth().drawBehind { headstone(tilt) },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 34.dp, bottom = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(30.dp).alpha(0.85f)) }
             }
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.size(10.dp))
             Text(g.label, style = PomoText.BodyStrong, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-            Spacer(Modifier.size(2.dp))
+            Spacer(Modifier.size(4.dp))
             Text(lastOpened, style = PomoText.Small, color = TextMuted, textAlign = TextAlign.Center, maxLines = 2)
-            Spacer(Modifier.size(12.dp))
+            if (size != null) Text("Takes $size", style = PomoText.Small, color = TextMuted, textAlign = TextAlign.Center, maxLines = 1)
+            Spacer(Modifier.size(14.dp))
             StoneButton("Bring back", true, onBack)
+            Spacer(Modifier.size(2.dp))
             StoneButton("Lay to rest", false, onRest)
+        }
+    }
+}
+
+/** Drawn behind a stone's words: its shadow, a mound of earth at the foot, the slab itself and a cross cut near the top. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.headstone(tilt: Float) {
+    val w = size.width; val h = size.height; val d = density
+    // The mound and its shadow, a little wider than the stone.
+    drawOval(Color(0x99000000), Offset(-6 * d, h - 12 * d), Size(w + 12 * d, 22 * d))
+    drawOval(Brush.verticalGradient(listOf(Color(0xFF0F1318), Color(0xFF07090B)), h - 14 * d, h + 8 * d), Offset(-2 * d, h - 14 * d), Size(w + 4 * d, 20 * d))
+    rotate(tilt, Offset(w / 2, h)) {
+        val r = w / 2
+        val bottom = h - 6 * d
+        val slab = Path().apply {
+            moveTo(0f, bottom); lineTo(0f, r); arcTo(androidx.compose.ui.geometry.Rect(0f, 0f, w, 2 * r), 180f, 180f, false); lineTo(w, bottom); close()
+        }
+        drawPath(slab, Brush.verticalGradient(listOf(Color(0xFF1C2129), Color(0xFF12161C), Color(0xFF0E1116)), 0f, bottom))
+        drawPath(slab, Color(0xFF262C35), style = Stroke(1.dp.toPx()))
+        // An inner line, the way a carved stone has a border cut into its face.
+        val inset = 6 * d
+        val inner = Path().apply {
+            moveTo(inset, bottom - inset); lineTo(inset, r)
+            arcTo(androidx.compose.ui.geometry.Rect(inset, inset, w - inset, 2 * r - inset), 180f, 180f, false)
+            lineTo(w - inset, bottom - inset)
+        }
+        drawPath(inner, Color(0xFF1A1F27), style = Stroke(0.8f * d))
+        val cx = w / 2; val cy = 16 * d
+        drawLine(Color(0xFF0A0C10), Offset(cx, cy - 6 * d), Offset(cx, cy + 7 * d), strokeWidth = 2 * d)
+        drawLine(Color(0xFF0A0C10), Offset(cx - 4.5f * d, cy - 1.5f * d), Offset(cx + 4.5f * d, cy - 1.5f * d), strokeWidth = 2 * d)
+        // A few blades of grass at the foot.
+        val grass = Color(0xFF0D1410)
+        for (gx in floatArrayOf(0.08f, 0.14f, 0.83f, 0.9f)) {
+            val x = w * gx
+            drawLine(grass, Offset(x, bottom + 2 * d), Offset(x + (if (gx < 0.5f) -2f else 2f) * d, bottom - 6 * d), strokeWidth = 1.2f * d, cap = StrokeCap.Round)
         }
     }
 }
