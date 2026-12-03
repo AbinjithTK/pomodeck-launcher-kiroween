@@ -173,7 +173,7 @@ private fun Tile(
         val pkg = app.component.packageName
         if (pkg in state.haunted) HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still)
         else AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
-            original = state.look.icons == com.ajstudio.pomodecklauncher.domain.IconStyle.ORIGINAL, halloween = state.look.halloween, plot = false, onLongClick = { onLongPress(app) }) { open(app) }
+            original = state.look.icons == com.ajstudio.pomodecklauncher.domain.IconStyle.ORIGINAL, halloween = state.look.halloween, onLongClick = { onLongPress(app) }) { open(app) }
         // A visible button to put the app on home (no dragging from search). Only when home shows favourites.
         if (state.favMode && !onHome) Box(
             Modifier.align(Alignment.TopEnd).padding(top = 0.dp, end = 6.dp).size(26.dp)

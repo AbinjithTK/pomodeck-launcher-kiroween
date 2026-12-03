@@ -35,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -58,9 +57,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val StoneTop = Color(0xFF30344A)
-private val StoneBottom = Color(0xFF1B1E2D)
-private val StoneEdge = Color(0xFF454A63)
 
 /**
  * Apps not opened for 21 days rest here as gravestones. Bring back keeps the app solid on home.
@@ -144,19 +140,11 @@ private fun Stone(g: Graveyard.Grave, app: AppEntry?, lastOpened: String, onBack
     val icon by produceState<ImageBitmap?>(null, g.pkg) {
         value = if (app == null) null else withContext(Dispatchers.Default) { Apps.icon(ctx, app, TextMain.toArgb(), original = false) }
     }
-    val seed = g.pkg.hashCode()
-    // Each stone has its own corners, so the page reads as a field of different graves seen from above.
-    val tl = 12 + ((seed and 0x7fffffff) % 5) * 7
-    val tr = 12 + ((seed shr 4 and 0x7fffffff) % 5) * 7
-    val br = 10 + ((seed shr 8 and 0x7fffffff) % 3) * 3
-    val bl = 10 + ((seed shr 11 and 0x7fffffff) % 3) * 3
-    Box(
-        Modifier.fillMaxWidth().padding(4.dp).drawBehind {
-            drawGraveSlab(size, tl.dp.toPx(), tr.dp.toPx(), br.dp.toPx(), bl.dp.toPx(), seed, carve = true, bed = true)
-        },
-    ) {
-        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 36.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(44.dp).alpha(0.85f), contentAlignment = Alignment.Center) {
+    // The same plain tile as home: dark plate, one-colour glyph, name under it.
+    val shape = RoundedCornerShape(PlateRadius)
+    Box(Modifier.fillMaxWidth().clip(shape).background(Surface2, shape)) {
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                 icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(34.dp)) }
             }
             Spacer(Modifier.size(8.dp))
@@ -170,7 +158,7 @@ private fun Stone(g: Graveyard.Grave, app: AppEntry?, lastOpened: String, onBack
     }
 }
 
-/** Quiet buttons, so the page reads as a row of stones and not a wall of green. Bring back is the one in colour. */
+/** Quiet buttons, so the page is not a wall of green. Bring back is the one in colour. */
 @Composable
 private fun StoneButton(label: String, primary: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(99.dp)
