@@ -313,7 +313,7 @@ fun HomeScreen(
                                                 onLongPress = { onLongPress(app) }, trip = trip, slotCol = slotCol, slotRow = slotRow, field = ghostField, page = page,
                                                 onFlip = { hop?.let { h -> onHopFlip(h.id) } }, onRan = { hop?.let { h -> onHopDone(h.id) } }, nameAlpha = nameAlpha)
                                         } else {
-                                            AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
+                                            AppTile(app, showLabel = true, ghost = pkg in state.ghosts && !state.look.graveyard, still = still,
                                                 original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,
                                                 usage = state.usage[pkg], heavy = pkg in state.heavy, nameAlpha = nameAlpha,
                                                 onLongClick = { tileLong(app, false) }) { onLaunch(app) }
