@@ -94,6 +94,8 @@ fun AppGraveyardScreen(apps: List<AppEntry>, onChanged: () -> Unit, onClose: () 
     val fmt = remember { SimpleDateFormat("d MMMM yyyy", Locale.getDefault()) }
 
     val still = reducedMotion()
+    var picked by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    BackHandler(enabled = picked != null) { picked = null }
     Box(Modifier.fillMaxSize().background(Bg)) {
         GraveyardScenery(animate = !still)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -116,20 +118,42 @@ fun AppGraveyardScreen(apps: List<AppEntry>, onChanged: () -> Unit, onClose: () 
                 list == null -> Unit
                 list.isEmpty() -> Notice(Graveyard.EMPTY, null) {}
                 else -> LazyVerticalGrid(
-                    GridCells.Fixed(2), Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(36.dp),
+                    GridCells.Fixed(4), Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(28.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 48.dp),
                 ) {
-                    items(list, key = { it.pkg }) { g ->
-                        val app = byPkg[g.pkg]
-                        Stone(
-                            g, app, Graveyard.lastOpenedText(g.lastUsed) { fmt.format(Date(it)) },
-                            onBack = { Ghosts.keep(ctx, g.pkg); tick++; onChanged() },
-                            onRest = { ctx.startActivity(Ghosts.uninstallIntent(g.pkg)) },
-                        )
-                    }
+                    items(list, key = { it.pkg }) { g -> Stone(g, byPkg[g.pkg]) { picked = g.pkg } }
                 }
             }
+        }
+        val g = graves?.firstOrNull { it.pkg == picked }
+        if (g != null) GraveCard(
+            g, Graveyard.lastOpenedText(g.lastUsed) { fmt.format(Date(it)) },
+            onBack = { Ghosts.keep(ctx, g.pkg); picked = null; tick++; onChanged() },
+            onRest = { picked = null; ctx.startActivity(Ghosts.uninstallIntent(g.pkg)) },
+            onDismiss = { picked = null },
+        )
+    }
+}
+
+/** The details of one grave and its two choices, in a dark card at the bottom. Tapping outside closes it. */
+@Composable
+private fun GraveCard(g: Graveyard.Grave, lastOpened: String, onBack: () -> Unit, onRest: () -> Unit, onDismiss: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable(interactionSource = null, indication = null, onClick = onDismiss)) {
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(Surface1)
+                .clickable(interactionSource = null, indication = null) {}
+                .navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
+        ) {
+            Text(g.label, style = PomoText.Title, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.size(6.dp))
+            Text(lastOpened, style = PomoText.Body, color = TextMuted)
+            Graveyard.sizeText(g.bytes)?.let { Text("Takes $it", style = PomoText.Body, color = TextMuted) }
+            Spacer(Modifier.size(20.dp))
+            StoneButton("Bring back", true, onBack)
+            Spacer(Modifier.size(4.dp))
+            StoneButton("Lay to rest", false, onRest)
         }
     }
 }
@@ -144,31 +168,7 @@ private fun GraveyardScenery(animate: Boolean) {
     androidx.compose.foundation.Canvas(Modifier.fillMaxSize().graphicsLayer()) {
         val w = size.width; val h = size.height; val d = density
         val t = time.value
-        // A faint green haze high on the right, as if the tower's lamp were somewhere off the page.
-        drawCircle(Brush.radialGradient(listOf(Green.copy(alpha = 0.06f), Color.Transparent), Offset(w * 0.92f, h * 0.05f), w * 0.55f), w * 0.55f, Offset(w * 0.92f, h * 0.05f))
-        // The far hill, just under the title block.
-        val hillY = h * 0.215f
-        val hill = Path().apply {
-            moveTo(0f, hillY + 10 * d)
-            cubicTo(w * 0.25f, hillY - 8 * d, w * 0.55f, hillY + 14 * d, w * 0.78f, hillY - 2 * d)
-            cubicTo(w * 0.88f, hillY - 8 * d, w * 0.96f, hillY, w, hillY + 2 * d)
-            lineTo(w, hillY + 40 * d); lineTo(0f, hillY + 40 * d); close()
-        }
-        drawPath(hill, Brush.verticalGradient(listOf(Color(0xFF0C0F13), Bg), hillY - 8 * d, hillY + 40 * d))
-        val far = Color(0xFF151A21)
-        for ((fx, sz) in listOf(0.52f to 1f, 0.60f to 0.8f, 0.67f to 0.9f, 0.86f to 0.75f)) {
-            val x = w * fx; val y = hillY + (if (fx < 0.7f) 6f else -2f) * d
-            val sw = 6 * d * sz; val sh = 9 * d * sz
-            drawRoundRect(far, Offset(x - sw / 2, y - sh), Size(sw, sh), CornerRadius(sw / 2, sw / 2))
-        }
-        // A bare tree at the left end of the hill.
-        val tx = w * 0.14f; val ty = hillY + 4 * d
-        drawLine(far, Offset(tx, ty), Offset(tx + 2 * d, ty - 30 * d), strokeWidth = 2.4f * d, cap = StrokeCap.Round)
-        drawLine(far, Offset(tx + 1.5f * d, ty - 18 * d), Offset(tx - 9 * d, ty - 28 * d), strokeWidth = 1.5f * d, cap = StrokeCap.Round)
-        drawLine(far, Offset(tx + 1.8f * d, ty - 23 * d), Offset(tx + 11 * d, ty - 33 * d), strokeWidth = 1.3f * d, cap = StrokeCap.Round)
-        drawLine(far, Offset(tx - 5 * d, ty - 24 * d), Offset(tx - 8 * d, ty - 34 * d), strokeWidth = 1.0f * d, cap = StrokeCap.Round)
-        // Fog over the hill and along the bottom of the screen.
-        fog(w * 0.45f + (if (animate) sin(t * 0.06f) * 16 * d else 0f), hillY + 6 * d, w * 0.60f, 10 * d, 0.05f)
+        // Only a thin fog along the bottom of the screen.
         fog(w * 0.30f + (if (animate) sin(t * 0.05f + 1f) * 20 * d else 0f), h * 0.96f, w * 0.70f, 34 * d, 0.06f)
         fog(w * 0.80f + (if (animate) sin(t * 0.04f + 3f) * 24 * d else 0f), h * 0.90f, w * 0.55f, 26 * d, 0.045f)
     }
@@ -195,68 +195,44 @@ private fun Notice(text: String, action: String?, onAction: () -> Unit) {
     }
 }
 
+/**
+ * One resting app, the same size and spacing as a tile on home. The plate has a rounded top like a headstone,
+ * the app's glyph is cut into it (a dark glyph with a thin light edge below it), and the haunt ghost rests at its corner.
+ * The name sits under it like every home label. Tap to see when it was last opened, its size, and the two choices.
+ */
 @Composable
-private fun Stone(g: Graveyard.Grave, app: AppEntry?, lastOpened: String, onBack: () -> Unit, onRest: () -> Unit) {
+private fun Stone(g: Graveyard.Grave, app: AppEntry?, onTap: () -> Unit) {
     val ctx = LocalContext.current
-    // One-colour glyph, like every icon on home, so the stone is the only thing with a texture.
-    val icon by produceState<ImageBitmap?>(null, g.pkg) {
-        value = if (app == null) null else withContext(Dispatchers.Default) { Apps.icon(ctx, app, TextMain.toArgb(), original = false) }
+    val carved by produceState<Pair<ImageBitmap, ImageBitmap>?>(null, g.pkg) {
+        value = if (app == null) null else withContext(Dispatchers.Default) {
+            val dark = Apps.icon(ctx, app, Color(0xFF05070A).toArgb(), original = false)
+            val edge = Apps.icon(ctx, app, Color(0xFF2E3540).toArgb(), original = false)
+            if (dark != null && edge != null) dark to edge else null
+        }
     }
-    // A headstone with a rounded top on a small mound of earth. The words stay upright and full contrast.
-    val tilt = remember(g.pkg) { ((g.pkg.hashCode() % 5) - 2) * 0.35f }
-    val size = Graveyard.sizeText(g.bytes)
+    val stone = RoundedCornerShape(topStart = PlateSize / 2, topEnd = PlateSize / 2, bottomStart = PlateRadius * 0.6f, bottomEnd = PlateRadius * 0.6f)
     Column(
-        Modifier.fillMaxWidth().drawBehind { headstone(tilt) },
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClickLabel = "Show choices", onClick = onTap).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 34.dp, bottom = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(30.dp).alpha(0.85f)) }
+        Box(Modifier.size(PlateSize + 10.dp, PlateSize + 6.dp)) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).size(PlateSize, PlateSize + 4.dp).clip(stone)
+                    .background(Brush.verticalGradient(listOf(Color(0xFF1B2029), Surface2)))
+                    .border(1.dp, Color(0xFF232933), stone),
+                contentAlignment = Alignment.Center,
+            ) {
+                carved?.let { (dark, edge) ->
+                    Box(Modifier.padding(top = 6.dp)) {
+                        Image(edge, contentDescription = null, modifier = Modifier.padding(top = 1.dp).size(28.dp))
+                        Image(dark, contentDescription = null, modifier = Modifier.padding(bottom = 1.dp).size(28.dp))
+                    }
+                }
             }
-            Spacer(Modifier.size(10.dp))
-            Text(g.label, style = PomoText.BodyStrong, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-            Spacer(Modifier.size(4.dp))
-            Text(lastOpened, style = PomoText.Small, color = TextMuted, textAlign = TextAlign.Center, maxLines = 2)
-            if (size != null) Text("Takes $size", style = PomoText.Small, color = TextMuted, textAlign = TextAlign.Center, maxLines = 1)
-            Spacer(Modifier.size(14.dp))
-            StoneButton("Bring back", true, onBack)
-            Spacer(Modifier.size(2.dp))
-            StoneButton("Lay to rest", false, onRest)
+            GhostSprite(Modifier.align(Alignment.TopEnd).size(20.dp).alpha(0.9f))
         }
-    }
-}
-
-/** Drawn behind a stone's words: its shadow, a mound of earth at the foot, the slab itself and a cross cut near the top. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.headstone(tilt: Float) {
-    val w = size.width; val h = size.height; val d = density
-    // The mound and its shadow, a little wider than the stone.
-    drawOval(Color(0x99000000), Offset(-6 * d, h - 12 * d), Size(w + 12 * d, 22 * d))
-    drawOval(Brush.verticalGradient(listOf(Color(0xFF0F1318), Color(0xFF07090B)), h - 14 * d, h + 8 * d), Offset(-2 * d, h - 14 * d), Size(w + 4 * d, 20 * d))
-    rotate(tilt, Offset(w / 2, h)) {
-        val r = w / 2
-        val bottom = h - 6 * d
-        val slab = Path().apply {
-            moveTo(0f, bottom); lineTo(0f, r); arcTo(androidx.compose.ui.geometry.Rect(0f, 0f, w, 2 * r), 180f, 180f, false); lineTo(w, bottom); close()
-        }
-        drawPath(slab, Brush.verticalGradient(listOf(Color(0xFF1C2129), Color(0xFF12161C), Color(0xFF0E1116)), 0f, bottom))
-        drawPath(slab, Color(0xFF262C35), style = Stroke(1.dp.toPx()))
-        // An inner line, the way a carved stone has a border cut into its face.
-        val inset = 6 * d
-        val inner = Path().apply {
-            moveTo(inset, bottom - inset); lineTo(inset, r)
-            arcTo(androidx.compose.ui.geometry.Rect(inset, inset, w - inset, 2 * r - inset), 180f, 180f, false)
-            lineTo(w - inset, bottom - inset)
-        }
-        drawPath(inner, Color(0xFF1A1F27), style = Stroke(0.8f * d))
-        val cx = w / 2; val cy = 16 * d
-        drawLine(Color(0xFF0A0C10), Offset(cx, cy - 6 * d), Offset(cx, cy + 7 * d), strokeWidth = 2 * d)
-        drawLine(Color(0xFF0A0C10), Offset(cx - 4.5f * d, cy - 1.5f * d), Offset(cx + 4.5f * d, cy - 1.5f * d), strokeWidth = 2 * d)
-        // A few blades of grass at the foot.
-        val grass = Color(0xFF0D1410)
-        for (gx in floatArrayOf(0.08f, 0.14f, 0.83f, 0.9f)) {
-            val x = w * gx
-            drawLine(grass, Offset(x, bottom + 2 * d), Offset(x + (if (gx < 0.5f) -2f else 2f) * d, bottom - 6 * d), strokeWidth = 1.2f * d, cap = StrokeCap.Round)
-        }
+        Spacer(Modifier.size(6.dp))
+        Text(g.label, style = PomoText.Small, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
