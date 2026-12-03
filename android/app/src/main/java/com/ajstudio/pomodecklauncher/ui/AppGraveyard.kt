@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -86,7 +87,7 @@ fun AppGraveyardScreen(apps: List<AppEntry>, onChanged: () -> Unit, onClose: () 
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         GraveyardWorld(Graveyard.WorldMode.STILL)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xCC040507), Color(0x99040507)))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xB3040507), Color(0x80040507)))))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClose).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
@@ -139,27 +140,24 @@ private fun Notice(text: String, action: String?, onAction: () -> Unit) {
 @Composable
 private fun Stone(g: Graveyard.Grave, app: AppEntry?, lastOpened: String, onBack: () -> Unit, onRest: () -> Unit) {
     val ctx = LocalContext.current
+    // One-colour glyph, like every icon on home, so the stone is the only thing with a texture.
     val icon by produceState<ImageBitmap?>(null, g.pkg) {
-        value = if (app == null) null else withContext(Dispatchers.Default) { Apps.icon(ctx, app, TextMain.toArgb(), original = true) }
+        value = if (app == null) null else withContext(Dispatchers.Default) { Apps.icon(ctx, app, TextMain.toArgb(), original = false) }
     }
-    val shape = RoundedCornerShape(CornerSize(50), CornerSize(50), CornerSize(10.dp), CornerSize(10.dp))
+    val seed = g.pkg.hashCode()
+    // Each stone has its own corners, so the page reads as a field of different graves seen from above.
+    val tl = 12 + ((seed and 0x7fffffff) % 5) * 7
+    val tr = 12 + ((seed shr 4 and 0x7fffffff) % 5) * 7
+    val br = 10 + ((seed shr 8 and 0x7fffffff) % 3) * 3
+    val bl = 10 + ((seed shr 11 and 0x7fffffff) % 3) * 3
     Box(
-        Modifier.fillMaxWidth().clip(shape).background(Brush.verticalGradient(listOf(StoneTop, StoneBottom))).border(1.dp, StoneEdge, shape),
+        Modifier.fillMaxWidth().padding(4.dp).drawBehind {
+            drawGraveSlab(size, tl.dp.toPx(), tr.dp.toPx(), br.dp.toPx(), bl.dp.toPx(), seed, carve = true, bed = true)
+        },
     ) {
-        // Carved into the stone: a small cross at the top and a few worn cracks, drawn faint so the name stays first.
-        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
-            val w = size.width; val u = 1.dp.toPx()
-            val c = Color(0xFF151827)
-            drawRect(c, androidx.compose.ui.geometry.Offset(w / 2 - 1.5f * u, 12 * u), androidx.compose.ui.geometry.Size(3 * u, 16 * u))
-            drawRect(c, androidx.compose.ui.geometry.Offset(w / 2 - 6 * u, 17 * u), androidx.compose.ui.geometry.Size(12 * u, 3 * u))
-            val crack = androidx.compose.ui.graphics.Path().apply { moveTo(w * 0.86f, 30 * u); lineTo(w * 0.80f, 44 * u); lineTo(w * 0.84f, 52 * u); lineTo(w * 0.78f, 66 * u) }
-            drawPath(crack, c.copy(alpha = 0.8f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f * u))
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF2F5A43).copy(alpha = 0.35f)), size.height - 22 * u, size.height),
-                androidx.compose.ui.geometry.Offset(0f, size.height - 22 * u), androidx.compose.ui.geometry.Size(w, 22 * u))
-        }
         Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 36.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(44.dp).alpha(0.8f), contentAlignment = Alignment.Center) {
-                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(38.dp)) }
+            Box(Modifier.size(44.dp).alpha(0.85f), contentAlignment = Alignment.Center) {
+                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(34.dp)) }
             }
             Spacer(Modifier.size(8.dp))
             Text(g.label, style = PomoText.BodyStrong, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)

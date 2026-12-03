@@ -102,10 +102,10 @@ import kotlin.math.roundToInt
 private val EaseOutQuint = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 private val EaseInLeave = CubicBezierEasing(0.4f, 0f, 1f, 1f)
 
-// Speech bubble colours: light bubble, dark words, like a comic. Easy to read over any wallpaper.
-private val BubbleBg = Color(0xFFE8EAED)
-private val BubbleText = Color(0xFF040507)
-private val BubbleMuted = Color(0xFF5B6472)
+// Speech bubble colours: the PomoDeck dark card (#0C1017) with light words, so it matches the black home.
+private val BubbleBg = Color(0xFF0C1017)
+private val BubbleText = Color(0xFFE8EAED)
+private val BubbleMuted = Color(0xFF8B95A5)
 
 /**
  * Pomo, the side agent. A face that sits half-tucked into the screen edge (drag it to move),
@@ -336,7 +336,7 @@ fun PomoLayer(
                 }
                 Column(
                     Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(22.dp))
-                        .background(BubbleBg, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 14.dp),
+                        .background(BubbleBg, RoundedCornerShape(22.dp)).border(1.dp, Color(0xFF232A36), RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     if (shownQuick && quick != null) QuickInside(quick, listMax, still) { typeTick++ }
                     else if (shownAsk) AskInside(askText, { askText = it }, onSubmit, onDismiss)
@@ -358,19 +358,17 @@ fun PomoLayer(
         )
 
         // The hold ring (fills while the finger is down, bursts at the threshold) and the listening pulse.
-        // In the graveyard theme the ring is candle light, the same warm orange as the carved face.
-        val ringColor = if (GraveyardTheme.on.collectAsState().value) Candle else Green
         Canvas(Modifier.offset { IntOffset((x - 10.dp.toPx()).roundToInt(), (y - 10.dp.toPx()).roundToInt()) }.size(face + 20.dp)) {
             val c = center
             val r = size.minDimension / 2 - 4.dp.toPx()
             val pr = hold.value
             if (pr > 0.01f) {
                 drawCircle(Color(0x33E8EAED), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
-                drawArc(ringColor, -90f, 360f * pr, false, androidx.compose.ui.geometry.Offset(c.x - r, c.y - r), androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+                drawArc(Green, -90f, 360f * pr, false, androidx.compose.ui.geometry.Offset(c.x - r, c.y - r), androidx.compose.ui.geometry.Size(2 * r, 2 * r),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
             }
             val t = popT.value
-            if (t < 1f && !still) drawCircle(ringColor.copy(alpha = (1f - t) * 0.85f), r + t * 22.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(((1f - t) * 3f + 1f).dp.toPx()))
+            if (t < 1f && !still) drawCircle(Green.copy(alpha = (1f - t) * 0.85f), r + t * 22.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(((1f - t) * 3f + 1f).dp.toPx()))
         }
         if (listening) ListenRing(still, Modifier.offset { IntOffset((x - 10.dp.toPx()).roundToInt(), (y - 10.dp.toPx()).roundToInt()) }.size(face + 20.dp))
 
@@ -391,7 +389,7 @@ fun PomoLayer(
                     rotationZ = sp.rot + lk.rot + lean.value
                 }
                 .shadow(10.dp, CircleShape)
-                .border(2.dp, if (showing) ringColor.copy(alpha = 0.7f) else Separator, CircleShape),
+                .border(2.dp, if (showing) Green.copy(alpha = 0.7f) else Separator, CircleShape),
         ) {
             PomoFace(mood = say?.mood, size = face, asking = asking, live = (clockOn || showing) && !still && resumed)
             Box(Modifier.size(face)
@@ -485,9 +483,7 @@ private fun SayInside(say: Say, onAction: (SayAction) -> Unit, still: Boolean) {
     // A placeholder ("Let me think...") has no words to mouth; the face already looks thoughtful.
     val mouthed = !still && !say.text.startsWith("Let me think")
     // The original face has no mouth: only a face file that has one gets per-letter shapes. The old face sways slowly instead.
-    // The carved tomato has a mouth of its own, so the graveyard theme always lip-syncs.
-    val pumpkin by GraveyardTheme.on.collectAsState()
-    val hasMouth = pumpkin || FaceBackend.hasNewFace(androidx.compose.ui.platform.LocalContext.current)
+    val hasMouth = FaceBackend.hasNewFace(androidx.compose.ui.platform.LocalContext.current)
     LaunchedEffect(say.at, say.text) {
         if (mouthed) FaceSignal.speaking.value = true
         while (shown < say.text.length) {
@@ -535,8 +531,8 @@ private fun AskInside(text: String, onText: (String) -> Unit, onSend: (String) -
     LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
     Text("What do you need?", style = PomoText.BodyStrong, color = BubbleText)
     Box(
-        Modifier.fillMaxWidth().padding(top = 10.dp).background(Color.White, RoundedCornerShape(14.dp))
-            .border(1.dp, Color(0xFFD3D7DD), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(top = 10.dp).background(Surface2, RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0xFF2A3240), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         if (text.isEmpty()) Text("Open an app, set a timer, ask...", style = PomoText.Body, color = BubbleMuted)
         BasicTextField(
@@ -555,6 +551,7 @@ private fun AskInside(text: String, onText: (String) -> Unit, onSend: (String) -
             "5 min break" to { onSend("set a break for 5 min") },
             "Quick note" to { onText("note: ") },
         ).take(MAX_CHIPS).forEach { (l, f) -> BubblePill(l, false, f) }
+        if (text.isNotBlank()) BubblePill("Send", true) { onSend(text) }
         BubblePill("Close", false) { onClose() }
     }
 }
@@ -599,8 +596,8 @@ private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, st
         }
     }
     Box(
-        Modifier.fillMaxWidth().padding(top = 10.dp).background(Color.White, RoundedCornerShape(14.dp))
-            .border(1.dp, Color(0xFFD3D7DD), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(top = 10.dp).background(Surface2, RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0xFF2A3240), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         if (text.isEmpty()) Text(if (s.turns.isEmpty()) "Open an app, set a timer, ask..." else "Ask a follow up", style = PomoText.Body, color = BubbleMuted)
         BasicTextField(
@@ -617,6 +614,7 @@ private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, st
             BubblePill("What's next?", false) { go("What should I do next for my goal?") }
             BubblePill("5 min break", false) { go("set a break for 5 min") }
         } else if (!s.busy) BubblePill("Open full chat", false) { q.openFull() }
+        if (text.isNotBlank()) BubblePill("Send", true) { go(text) }
         BubblePill(if (s.turns.isEmpty()) "Close" else "Thanks", false) { q.close() }
     }
 }
@@ -656,7 +654,7 @@ private fun BubblePill(label: String, primary: Boolean, onClick: () -> Unit) {
         color = if (primary) Color(0xFF02140B) else BubbleText,
         modifier = Modifier
             .then(if (primary) Modifier.background(Green, RoundedCornerShape(99.dp))
-                  else Modifier.border(1.dp, Color(0xFFC3C8CF), RoundedCornerShape(99.dp)))
+                  else Modifier.border(1.dp, Color(0xFF3A4352), RoundedCornerShape(99.dp)))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
     )

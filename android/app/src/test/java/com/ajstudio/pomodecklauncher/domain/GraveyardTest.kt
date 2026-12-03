@@ -77,9 +77,4 @@ class GraveyardTest {
             assertFalse(it.contains('\u2014')); assertFalse(it.contains("->")); assertFalse(it.contains('\u2192'))
         }
     }
-
-    @Test fun mouthShapesAreOpenOnlyForSpeechSounds() {
-        assertEquals(0f, com.ajstudio.pomodecklauncher.ui.PumpkinMouth.shape(Visemes.REST).first, 0f)
-        assertTrue(com.ajstudio.pomodecklauncher.ui.PumpkinMouth.shape(Visemes.AAH).first > com.ajstudio.pomodecklauncher.ui.PumpkinMouth.shape(Visemes.SSS).first)
-    }
 }

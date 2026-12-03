@@ -443,9 +443,12 @@ internal fun AppTile(
     haunted: Boolean = false,
     /** 1 at rest, 0 while the tile is displaced (a glide to a new slot or a step aside), so two names never overlap. */
     nameAlpha: () -> Float = { 1f },
+    /** In the graveyard theme the plate is a grave slab seen from above. All apps turns this off. */
+    plot: Boolean = true,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val context = LocalContext.current
+    val graveTheme by GraveyardTheme.on.collectAsStateWithLifecycle()
     val argb = tint.toArgb()
     val icon by produceState<ImageBitmap?>(null, app.component, argb, original) {
         value = withContext(Dispatchers.Default) { Apps.icon(context, app, argb, original = original) }
@@ -467,7 +470,7 @@ internal fun AppTile(
         Modifier
             .combinedClickable(interactionSource = press, indication = null, onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 2.dp)
-            .graphicsLayer { translationY = drift * density; alpha = if (ghost) 0.38f else 1f; scaleX = pressScale; scaleY = pressScale },
+            .graphicsLayer { translationY = drift * density; alpha = if (ghost) (if (graveTheme && plot) 0.72f else 0.38f) else 1f; scaleX = pressScale; scaleY = pressScale },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val shape = RoundedCornerShape(PlateRadius)
@@ -477,6 +480,7 @@ internal fun AppTile(
                 .then(
                     when {
                         morph > 0f -> Modifier.background(Surface2.copy(alpha = Surface2.alpha * (1f - morph)), shape)
+                        graveTheme && plot && !heavy -> Modifier.gravePlot(app.component.packageName.hashCode())
                         ghost && halloween -> Modifier.border(1.5.dp, TextMuted, shape)
                         heavyNow -> Modifier.background(Surface2, shape).border(1.5.dp, PomoRed, shape)
                         else -> Modifier.background(Surface2, shape)

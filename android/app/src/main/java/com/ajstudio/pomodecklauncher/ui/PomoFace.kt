@@ -48,18 +48,6 @@ object FaceBackend {
  */
 @Composable
 fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boolean = false, live: Boolean = true) {
-    val graveyard by GraveyardTheme.on.collectAsState()
-    if (graveyard) {
-        val mouth by FaceSignal.mouth.collectAsState()
-        val talking by FaceSignal.talking.collectAsState()
-        val liveOn by FaceSignal.listening.collectAsState()
-        val look = FaceMoods.pick(mood, asking, listening = liveOn && mouth == Visemes.REST && !talking)
-        PumpkinPomoFace(look, size, modifier, live && !reducedMotion())
-    } else RivePomoFace(mood, size, modifier, asking, live)
-}
-
-@Composable
-private fun RivePomoFace(mood: Mood?, size: Dp, modifier: Modifier, asking: Boolean, live: Boolean) {
     val context = LocalContext.current
     val newRes = remember { FaceBackend.newFaceRes(context) }
     val view = remember {
