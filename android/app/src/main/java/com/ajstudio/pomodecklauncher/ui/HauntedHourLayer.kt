@@ -124,14 +124,28 @@ fun HauntedGhosts(
             val k = (HauntFx.intensity.floatValue / 0.25f).coerceIn(0f, 1f)
             if (k <= 0f) return@Canvas
             val w = GhostW.toPx(); val h = (GhostBox + NameH).toPx()
-            val r0 = 10.dp.toPx()
+            // The wake leaves from the ghost's wavy hem, not its middle, and starts only once it is clear of the body,
+            // so it reads as a trail behind the ghost and never as a glow on top of it.
+            val hem = GhostBox.toPx() * 0.78f
+            val clear = GhostBox.toPx() * 0.42f
+            val wide = 9.dp.toPx(); val thin = 3.dp.toPx()
             tracks.forEach { tr ->
+                val head = tr.at(ms)
+                if (head.phase == GhostWander.Phase.AWAY) return@forEach
+                val hx = head.x * (areaW - w) + w / 2f; val hy = head.y * (areaH - h) + hem
+                var prev: Offset? = null
                 for (n in 1..TRAIL_STEPS) {
                     val p = tr.at(ms - n * TRAIL_STEP_MS)
-                    if (p.phase == GhostWander.Phase.AWAY) continue
-                    val f = 1f - n / (TRAIL_STEPS + 1f)
-                    val c = Offset(p.x * (areaW - w) + w / 2f, p.y * (areaH - h) + GhostBox.toPx() * 0.5f)
-                    drawCircle(NameGreen.copy(alpha = 0.14f * f * k), r0 * (0.35f + 0.65f * f), c, blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
+                    if (p.phase == GhostWander.Phase.AWAY) break
+                    val c = Offset(p.x * (areaW - w) + w / 2f, p.y * (areaH - h) + hem)
+                    val dx = c.x - hx; val dy = c.y - hy
+                    if (prev == null) { if (dx * dx + dy * dy < clear * clear) continue; prev = c; continue }
+                    val f = 1f - n / (TRAIL_STEPS + 1f)          // 1 near the ghost, 0 at the tail
+                    val ease = f * f * (3f - 2f * f)
+                    // A soft wide glow under a thin bright core, both tapering and fading toward the tail.
+                    drawLine(NameGreen.copy(alpha = 0.10f * ease * k), prev, c, strokeWidth = wide * (0.3f + 0.7f * ease), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(NameGreen.copy(alpha = 0.32f * ease * k), prev, c, strokeWidth = thin * (0.25f + 0.75f * ease), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    prev = c
                 }
             }
         }
@@ -145,9 +159,9 @@ fun HauntedGhosts(
     }
 }
 
-/** Trail length: steps x step = about 320 ms. Shorten first if frames drop. */
-private const val TRAIL_STEPS = 8
-private const val TRAIL_STEP_MS = 40L
+/** Trail length: steps x step = about 460 ms, sampled finely so the wake is one smooth curve. Shorten first if frames drop. */
+private const val TRAIL_STEPS = 23
+private const val TRAIL_STEP_MS = 20L
 
 private val GhostBox = 56.dp
 private val NameH = 18.dp
