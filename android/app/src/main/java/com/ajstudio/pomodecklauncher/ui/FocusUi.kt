@@ -249,6 +249,8 @@ fun FocusHoldScreen(app: AppEntry, onKeep: () -> Unit, onPass: () -> Unit, onEnd
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.weight(1f))
+            TourHintChip(com.ajstudio.pomodecklauncher.domain.TourHint.FOCUS_STOP, com.ajstudio.pomodecklauncher.domain.TourCopy.HINT_FOCUS, autoHideMs = 10_000)
+            Spacer(Modifier.height(12.dp))
             SpookyPomoFace(com.ajstudio.pomodecklauncher.domain.Mood.CALM, 132.dp)
             Spacer(Modifier.height(20.dp))
             Glyph(app, 30.dp)

@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
     private val widgetsVm: com.ajstudio.pomodecklauncher.ui.WidgetsViewModel by viewModels()
     private val usageVm: com.ajstudio.pomodecklauncher.ui.UsageViewModel by viewModels()
     private val digestVm: com.ajstudio.pomodecklauncher.ui.DigestViewModel by viewModels()
-    private val obVm: com.ajstudio.pomodecklauncher.ui.OnboardingViewModel by viewModels()
+    private val obVm: com.ajstudio.pomodecklauncher.ui.GhostTourViewModel by viewModels()
 
     private var openChatRoute: ((com.ajstudio.pomodecklauncher.overlay.ChatRoute) -> Unit)? = null
     private var pendingRoute: com.ajstudio.pomodecklauncher.overlay.ChatRoute? = null
@@ -191,31 +191,7 @@ class MainActivity : ComponentActivity() {
                 edit = remember { com.ajstudio.pomodecklauncher.home.EditActions(start = { vm.setEditing(true) }, commit = vm::commitLayout, undo = vm::undoLayout, done = { vm.setEditing(false) }, caps = vm::setCaps) },
                 onRenameSection = vm::renameSection,
             )
-            com.ajstudio.pomodecklauncher.ui.OnboardingScreen(obVm, vm)
-            val obUi by obVm.ui.collectAsStateWithLifecycle()
-            val checklist by obVm.checklist.collectAsStateWithLifecycle()
-            androidx.compose.runtime.LaunchedEffect(state.haunted.size, deckOpen, chatOpen, obUi.visible) { obVm.refreshChecklist(state.haunted.size) }
-            // The setup checklist sits on the real home until it is done or hidden. Items tick from real state.
-            val items = checklist
-            if (!obUi.visible && obUi.decided && !deckOpen && !chatOpen && !insightOpen && !state.editing && items != null) {
-                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
-                    com.ajstudio.pomodecklauncher.ui.ObChecklist(
-                        items,
-                        onItem = { id ->
-                            when (id) {
-                                "apps" -> vm.setEditing(true)
-                                "name", "limit" -> { vm.refreshDeck(); deckOpen = true }
-                                "ask" -> vm.openAsk()
-                                "haunt" -> vm.onboardingSay("Long-press an app, then choose Haunt.")
-                                "home" -> vm.requestHome()
-                            }
-                        },
-                        onHide = obVm::hideChecklist,
-                        modifier = androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomStart)
-                            .padding(start = 16.dp, bottom = 200.dp).width(264.dp),
-                    )
-                }
-            }
+            com.ajstudio.pomodecklauncher.ui.GhostTourScreen(obVm)
             if (deckOpen) androidx.compose.runtime.key(settingsOpens) { SettingsScreen(vm, limitsVm, digestVm, onOpenInsight = { insightOpen = true }, onClose = { deckOpen = false; settingsStart = null }, start = settingsStart) }
             if (chatOpen) com.ajstudio.pomodecklauncher.chat.ChatScreen(chatVm, onClose = {
                 chatOpen = false

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import com.ajstudio.pomodecklauncher.ui.coachTarget
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
@@ -143,6 +144,7 @@ fun EssentialsBar(
             val text = label(e.id) + if (off) ", hidden" else ""
             Box(
                 Modifier.onGloballyPositioned { rects?.put(e.id, it.boundsInRoot()) }
+                    .coachTarget(com.ajstudio.pomodecklauncher.ui.CoachId.ASK, enabled = e.id == Essential.ASK && !editing)
                     .graphicsLayer { alpha = if (e.id == dragging) 0.6f else if (off) 0.45f else 1f }
                     .background(Surface2, RoundedCornerShape(99.dp))
                     .border(1.dp, if (editing && !e.locked) Green else Separator, RoundedCornerShape(99.dp))

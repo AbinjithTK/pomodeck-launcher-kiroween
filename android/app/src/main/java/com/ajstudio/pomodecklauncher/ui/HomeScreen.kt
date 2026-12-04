@@ -146,6 +146,8 @@ fun HomeScreen(
     androidx.compose.runtime.LaunchedEffect(state.editing) { if (state.editing) widgets.editOpened() else { widgets.cancel(); widgets.coachDone() } }
     // Apps whose ghost has just been given a spot: they run there once.
     var searching by remember { mutableStateOf(false) }
+    // The first time a headstone is tapped, a small tip says it is only a sign of rest. Once, ever.
+    var graveTip by remember { mutableStateOf(false) }
     var userPage by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     // Press and hold an app, then drag: it lifts and edit mode opens under the same finger.
     // Hold and let go without moving: Pomo asks what to do with it, as before.
@@ -318,7 +320,7 @@ fun HomeScreen(
                                             AppTile(app, showLabel = true, ghost = pkg in state.ghosts && !state.look.graveyard, grave = pkg in state.ghosts && state.look.graveyard, still = still,
                                                 original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,
                                                 usage = state.usage[pkg], heavy = pkg in state.heavy, nameAlpha = nameAlpha,
-                                                onLongClick = { tileLong(app, false) }) { onLaunch(app) }
+                                                onLongClick = { tileLong(app, false) }) { if (pkg in state.ghosts && state.look.graveyard) graveTip = true; onLaunch(app) }
                                         }
                                     }
                                 }
@@ -335,6 +337,8 @@ fun HomeScreen(
             Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, state.usage, state.heavy, onLaunch) { tileLong(it, true) } }
         }
 
+        if (graveTip) TourHintChip(com.ajstudio.pomodecklauncher.domain.TourHint.HEADSTONE, com.ajstudio.pomodecklauncher.domain.TourCopy.HINT_HEADSTONE,
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp), autoHideMs = 7_000)
         // Not only in edit mode: a build in a drawn frame is opened, retried or cancelled from the plain home screen too.
         WidgetSheets(widgets)
         WidgetNotice(widgets, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
@@ -404,7 +408,7 @@ internal fun Clock(
             now.time, java.time.ZoneId.systemDefault(), marks, showLine = look.showDate, animate = animate, height = h - 8.dp,
             // No hold-to-hide on the tower: a long press is too easy to do by accident. Hiding stays in Deck, under Look.
             onTap = onTower, onHold = null,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 8.dp).coachTarget(CoachId.TOWER),
         )
         return
     }
@@ -501,7 +505,7 @@ internal fun AppTile(
             value = if (!graveNow || original) null else withContext(Dispatchers.Default) { Apps.icon(context, app, 0xFF05070A.toInt(), original = false) }
         }
         Box(
-            Modifier.size(PlateSize)
+            Modifier.size(PlateSize).coachTarget(CoachId.GRAVE, enabled = graveNow)
                 .then(
                     when {
                         // A lighter, weathered stone than the plain tiles, a clear edge, a cross cut at the top, and earth at its foot.

@@ -65,8 +65,8 @@ object OnboardingCopy {
     const val CHECK_HOME = "Choose home in settings"
     const val CHECK_HIDE = "Hide checklist"
 
-    const val REPLAY_TITLE = "Replay intro"
-    const val REPLAY_SUB = "Go through setup again. Nothing changes until you press Continue on the last step."
+    const val REPLAY_TITLE = "Replay the tour"
+    const val REPLAY_SUB = "Pomo walks you around your home again. Nothing changes."
     const val NAME_ROW = "Pomo's name"
     const val PRIVACY_LINE = "Your Pomo name and your answers in setup stay on this phone."
 

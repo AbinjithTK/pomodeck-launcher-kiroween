@@ -15,7 +15,7 @@ class TypeScaleTest {
 
     // shortcut: this list is today's files with literal sp numbers. Each later slice (S1 to S6) removes its files.
     private val allowed = setOf(
-        "ui/Insight.kt", "ui/OnboardingScreen.kt", "ui/OnboardingScreens.kt", "ui/Pause.kt",
+        "ui/Insight.kt", "ui/Pause.kt",
         "ui/UsageScreen.kt", "ui/WidgetSheets.kt", "ui/StoreScreen.kt", "ui/DigestCard.kt",
     )
     private val always = setOf("ui/Tokens.kt", "ui/Type.kt", "ui/Theme.kt")

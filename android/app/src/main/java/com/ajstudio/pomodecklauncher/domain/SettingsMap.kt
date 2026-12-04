@@ -75,7 +75,7 @@ object SettingsMap {
         SettingsEntry("stored", SettingsSection.PRIVACY, "What is saved now", "How much Pomo keeps on this phone.", more = true),
         SettingsEntry("delete_all", SettingsSection.PRIVACY, "Delete everything", "Removes everything listed here. Cannot be undone."),
 
-        SettingsEntry("replay", SettingsSection.ABOUT, "Show the intro again", "Walks through setup again. Nothing is changed unless you choose."),
+        SettingsEntry("replay", SettingsSection.ABOUT, "Replay the tour", "Pomo walks you around your home again. Nothing changes."),
         SettingsEntry("version", SettingsSection.ABOUT, "Version and licences", "The version number and the open licences of fonts and models."),
     )
 

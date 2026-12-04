@@ -408,7 +408,7 @@ fun PomoLayer(
                     .border(2.dp, if (showing) Green.copy(alpha = 0.7f) else Separator, CircleShape)),
         ) {
             PomoFace(mood = say?.mood, size = face, asking = asking, live = (clockOn || showing) && !still && resumed)
-            Box(Modifier.size(face)
+            Box(Modifier.size(face).coachTarget(CoachId.POMO)
                 .semantics {
                     contentDescription = if (menu != null) "Pomo. Tap to ask, hold for the quick menu, drag to move." else "Pomo. Tap to ask, drag to move."
                     onClick { if (menuOpen) menuOpen = false else if (showing) onDismiss() else onFaceTap(); true }
