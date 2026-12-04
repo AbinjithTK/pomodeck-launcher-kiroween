@@ -480,12 +480,14 @@ internal fun AppTile(
     } else 0f
     // Press feedback: the icon settles in a little under the finger and eases back. Off with animations off.
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val tileView = androidx.compose.ui.platform.LocalView.current
     val pressed by press.collectIsPressedAsState()
     val pressScale by androidx.compose.animation.core.animateFloatAsState(
         if (pressed && !still) 0.92f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "press")
     Column(
         Modifier
-            .combinedClickable(interactionSource = press, indication = null, onClick = onClick, onLongClick = onLongClick)
+            // Opening an app that has rested 21 days: a low rumble, like it is rising from its grave.
+            .combinedClickable(interactionSource = press, indication = null, onClick = { if (grave && morph == 0f) Haptics.rise(tileView); onClick() }, onLongClick = onLongClick)
             .padding(vertical = 2.dp)
             .graphicsLayer { translationY = drift * density; alpha = if (ghost) 0.38f else 1f; scaleX = pressScale; scaleY = pressScale },
         horizontalAlignment = Alignment.CenterHorizontally,

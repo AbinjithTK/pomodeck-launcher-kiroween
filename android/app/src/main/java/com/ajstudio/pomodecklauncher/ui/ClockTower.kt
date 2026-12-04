@@ -89,10 +89,11 @@ fun ClockTower(
     val line = Tower.line(marks, nowMs, zone, showDate = showLine)
     val spoken = Tower.spoken(marks, nowMs, zone)
     val focusing = Tower.focusRunning(marks, nowMs)
+    val view = androidx.compose.ui.platform.LocalView.current
     BoxWithConstraints(
         modifier.fillMaxWidth().height(height)
             .then(if (onTap != null || onHold != null) Modifier.combinedClickable(
-                interactionSource = null, indication = null, onClick = { onTap?.invoke() }, onLongClick = onHold,
+                interactionSource = null, indication = null, onClick = { Haptics.tick(view); onTap?.invoke() }, onLongClick = onHold,
             ) else Modifier)
             .clearAndSetSemantics {
                 contentDescription = spoken

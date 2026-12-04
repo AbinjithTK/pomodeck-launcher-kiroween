@@ -168,7 +168,8 @@ fun FocusSheet(all: List<AppEntry>, onStart: (Int, Set<String>) -> Unit, onEnd: 
                     }
                 }
                 Spacer(Modifier.height(20.dp))
-                Button(FocusCopy.START, primary = true) { onStart(minutes ?: Focus.DEFAULT_MIN, waiting.orEmpty()) }
+                val view = androidx.compose.ui.platform.LocalView.current
+                Button(FocusCopy.START, primary = true) { Haptics.start(view); onStart(minutes ?: Focus.DEFAULT_MIN, waiting.orEmpty()) }
             }
         }
     }
@@ -239,6 +240,9 @@ fun FocusHoldScreen(app: AppEntry, onKeep: () -> Unit, onPass: () -> Unit, onEnd
     val left = round?.leftMs(now) ?: 0L
     // The round ended while this was open: open the app, nothing is waiting any more.
     LaunchedEffect(round?.running(now)) { if (round?.running(System.currentTimeMillis()) != true) onPass() }
+    // Two soft knocks as the stop appears: the app is at the door, waiting.
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(app.component) { Haptics.knock(view) }
     Box(Modifier.fillMaxSize().background(Bg)) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp),

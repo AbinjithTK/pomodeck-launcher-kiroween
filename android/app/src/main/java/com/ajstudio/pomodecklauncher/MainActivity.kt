@@ -237,6 +237,15 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         takeChatRoute(intent)
         takeDeckRoute(intent)
+        takeFocusRoute(intent)
+    }
+
+    /** "Another round" on the focus done notification opens the focus sheet. */
+    private fun takeFocusRoute(intent: android.content.Intent?) {
+        if (intent?.action != com.ajstudio.pomodecklauncher.focus.FocusService.ACTION_AGAIN) return
+        intent.action = android.content.Intent.ACTION_MAIN
+        getSystemService(android.app.NotificationManager::class.java)?.cancel(7303)
+        vm.onOpenFocus?.invoke()
     }
 
     private fun takeDeckRoute(intent: android.content.Intent?) {

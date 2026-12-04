@@ -176,10 +176,15 @@ fun PomoLayer(
         // The press-and-hold cue: a ring fills while the finger is down, light ticks on the way, then a pop at the threshold.
         // Letting go early is a tap, and the ring rewinds. HoldCue holds the numbers.
         val holdMs = androidx.compose.ui.platform.LocalViewConfiguration.current.longPressTimeoutMillis.toInt()
+        val hostView = androidx.compose.ui.platform.LocalView.current
         val hold = remember { Animatable(0f) }
         val popT = remember { Animatable(1f) }
         LaunchedEffect(pressed, dragX == null, menu != null) {
-            if (pressed && dragX == null && menu != null && !menuOpen) hold.animateTo(1f, tween(holdMs, easing = androidx.compose.animation.core.LinearEasing))
+            if (pressed && dragX == null && menu != null && !menuOpen) {
+                // The swell under the green glow as it starts to power up.
+                if (GraveyardTheme.on.value) Haptics.charge(hostView)
+                hold.animateTo(1f, tween(holdMs, easing = androidx.compose.animation.core.LinearEasing))
+            }
             else hold.animateTo(0f, if (still) snap() else tween(180, easing = FastOutSlowInEasing))
         }
         LaunchedEffect(menu != null) {
@@ -199,7 +204,8 @@ fun PomoLayer(
             menu?.onOpen?.invoke()
             menuOpen = true
             scope.launch { hold.snapTo(0f); popT.snapTo(0f); popT.animateTo(1f, if (still) snap() else tween(340, easing = EaseOutQuint)) }
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            // The gathered light bursts: a firm thud with the spooky Pomo, the usual long-press buzz otherwise.
+            if (GraveyardTheme.on.value) Haptics.burst(hostView) else haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
         }
         fun choose(item: com.ajstudio.pomodecklauncher.domain.QuickItem) {
             menu?.onPick?.invoke(item.id)

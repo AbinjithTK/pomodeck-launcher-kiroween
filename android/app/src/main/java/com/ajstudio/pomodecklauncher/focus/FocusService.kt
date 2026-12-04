@@ -186,9 +186,15 @@ class FocusService : Service() {
     private fun finish(r: FocusRound?) {
         if (r != null && r.until > 0) {
             FocusStore.end(this, early = false)
+            // Felt even face down: three rising pulses, then the notification (its channel also vibrates when the phone allows).
+            com.ajstudio.pomodecklauncher.ui.Haptics.chime(this)
+            val again = PendingIntent.getActivity(this, 4, Intent(this, MainActivity::class.java).setAction(ACTION_AGAIN)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             if (canNotify()) nm().notify(DONE_ID, NotificationCompat.Builder(this, CH_DONE).setSmallIcon(R.drawable.ic_launcher_fg)
                 .setContentTitle(FocusCopy.DONE).setContentText(FocusCopy.doneLine(((r.until - r.start) / 60_000L).toInt()))
-                .setContentIntent(home()).setAutoCancel(true).build())
+                .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setContentIntent(home()).setAutoCancel(true)
+                .addAction(0, FocusCopy.ANOTHER, again).build())
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -251,13 +257,16 @@ class FocusService : Service() {
         val m = nm()
         m.createNotificationChannel(NotificationChannel(CH_ONGOING, "Focus round", NotificationManager.IMPORTANCE_LOW))
         m.createNotificationChannel(NotificationChannel(CH_NUDGE, "Focus nudges", NotificationManager.IMPORTANCE_HIGH))
-        m.createNotificationChannel(NotificationChannel(CH_DONE, "Focus done", NotificationManager.IMPORTANCE_DEFAULT))
+        m.createNotificationChannel(NotificationChannel(CH_DONE, "Focus done", NotificationManager.IMPORTANCE_HIGH).apply {
+            enableVibration(false) // the chime is played by the service, so it is felt once, not twice
+        })
     }
 
     companion object {
         private const val CH_ONGOING = "pomo-focus"
         private const val CH_NUDGE = "pomo-focus-nudge"
-        private const val CH_DONE = "pomo-focus-done"
+        private const val CH_DONE = "pomo-focus-end" // high importance with the chime; a channel's settings are fixed once made
+        const val ACTION_AGAIN = "focus.again"
         private const val ONGOING_ID = 7301
         private const val NUDGE_ID = 7302
         private const val DONE_ID = 7303
