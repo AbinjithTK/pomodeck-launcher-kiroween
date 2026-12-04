@@ -82,12 +82,24 @@ class MainActivity : ComponentActivity() {
             var insightOpen by remember { mutableStateOf(false) }
             var pause by remember { mutableStateOf<Pair<com.ajstudio.pomodecklauncher.data.AppEntry, com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Pause>?>(null) }
             var focusOpen by remember { mutableStateOf(false) }
+            val shotConsent = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+                val data = r.data
+                if (r.resultCode == RESULT_OK && data != null) com.ajstudio.pomodecklauncher.chat.Capture.start(this@MainActivity, r.resultCode, data)
+                else vm.openAsk() // said no: back to the bubble as it was
+            }
+            val shot by com.ajstudio.pomodecklauncher.chat.Capture.shot.collectAsStateWithLifecycle()
+            val shotFailed by com.ajstudio.pomodecklauncher.chat.Capture.failed.collectAsStateWithLifecycle()
+            androidx.compose.runtime.LaunchedEffect(shotFailed) {
+                if (shotFailed) { com.ajstudio.pomodecklauncher.chat.Capture.failed.value = false
+                    android.widget.Toast.makeText(this@MainActivity, "The screenshot didn't work. Try again.", android.widget.Toast.LENGTH_SHORT).show(); vm.openAsk() }
+            }
             // A timer started from chat, a widget or a task shows on the clock tower at once.
             val timers by com.ajstudio.pomodecklauncher.focus.PomoTimers.all.collectAsStateWithLifecycle()
             androidx.compose.runtime.LaunchedEffect(timers) { vm.refreshQuickMenu() }
             var focusHold by remember { mutableStateOf<com.ajstudio.pomodecklauncher.data.AppEntry?>(null) }
             androidx.compose.runtime.DisposableEffect(Unit) {
                 vm.onOpenFocus = { focusOpen = true }
+                vm.quickFile = { f -> chatVm.nextFile = f }
                 vm.onFocusHold = { app -> focusHold = app }
                 vm.onOpenChat = { chatOpen = true }
                 openChatRoute = { r -> chatVm.startThread = r.threadId; if (chatOpen) chatVm.open() else chatOpen = true }
@@ -154,6 +166,11 @@ class MainActivity : ComponentActivity() {
                     act = vm::quickAct,
                     openFull = vm::quickOpenFull,
                     close = vm::dismiss,
+                    attach = vm::quickAttach,
+                    detach = vm::quickDetach,
+                    newChat = vm::quickNew,
+                    // The bubble steps aside so it is not in the picture; Android asks before anything is captured.
+                    screenshot = { vm.dismiss(); runCatching { shotConsent.launch(com.ajstudio.pomodecklauncher.chat.Capture.consentIntent(this@MainActivity)) } },
                 ),
                 quickMenu = run {
                     val menuState by vm.quickMenu.collectAsStateWithLifecycle()
@@ -218,6 +235,11 @@ class MainActivity : ComponentActivity() {
                 onExtend = { vm.extendFocus() },
                 onClose = { focusOpen = false },
             )
+            shot?.let { p ->
+                com.ajstudio.pomodecklauncher.ui.MarkupScreen(p,
+                    onAdd = { f -> com.ajstudio.pomodecklauncher.chat.Capture.shot.value = null; runCatching { java.io.File(p).delete() }; vm.quickAttach(f); vm.openAsk() },
+                    onCancel = { com.ajstudio.pomodecklauncher.chat.Capture.shot.value = null; runCatching { java.io.File(p).delete() }; vm.openAsk() })
+            }
             focusHold?.let { app ->
                 com.ajstudio.pomodecklauncher.ui.FocusHoldScreen(app,
                     onKeep = { focusHold = null },

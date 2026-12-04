@@ -21,6 +21,7 @@
     <!-- "Lay to rest" opens Android's own uninstall screen; the user confirms there. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <queries>
         <intent>
@@ -86,6 +87,10 @@
             android:excludeFromRecents="true"
             android:windowSoftInputMode="adjustResize" />
         <service android:name=".voice.LiveVoiceService" android:exported="false" android:foregroundServiceType="microphone" />
+        <service
+            android:name=".chat.CaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <service
             android:name=".focus.TimerService"
             android:exported="false"

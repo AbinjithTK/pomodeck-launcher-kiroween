@@ -236,7 +236,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** The user closed the bubble (tap outside, Back, or a "Not now" button). */
     fun dismiss() {
         speaker?.stop()
-        if (_quick.value.open) { quickJob?.cancel(); _quick.value = QuickChat.close(_quick.value) }
+        // Hiding the bubble keeps the talk and any answer still on its way; only New clears it.
+        if (_quick.value.open) _quick.value = QuickChat.close(_quick.value)
         if (_state.value.askOpen) _state.value = _state.value.copy(askOpen = false)
         _state.value.say?.let { s ->
             if (s.kind == Kind.REPLY) plan = null
@@ -627,13 +628,24 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     var onStartWidget: ((String) -> Unit)? = null
 
     /** A question typed in the bubble. Widget asks are read by rules here; everything else goes to the chat's lanes. */
+    /** A picture, screenshot or document for the next message. */
+    fun quickAttach(f: com.ajstudio.pomodecklauncher.domain.QuickFile) { _quick.value = QuickChat.attach(_quick.value, f) }
+    fun quickDetach() { _quick.value = QuickChat.detach(_quick.value) }
+    /** "New" in the bubble: a fresh talk. */
+    fun quickNew() { quickJob?.cancel(); _quick.value = QuickChat.newChat(_quick.value) }
+
+    /** Set by MainActivity: hands the file of the next quick ask to the chat, which sends it to the cloud with the words. */
+    var quickFile: ((com.ajstudio.pomodecklauncher.domain.QuickFile?) -> Unit)? = null
+
     fun quickSend(text: String) {
         val t = text.trim()
         val s = _quick.value
-        if (t.isEmpty() || s.busy || !s.open) return
-        if (QuickChat.isWidgetAsk(t)) { _quick.value = QuickChat.local(s, t, QuickChat.widgetAnswer(t), t); return }
+        if ((t.isEmpty() && s.file == null) || s.busy || !s.open) return
+        if (s.file == null && QuickChat.isWidgetAsk(t)) { _quick.value = QuickChat.local(s, t, QuickChat.widgetAnswer(t), t); return }
         val ask = quickAsker ?: return
+        quickFile?.invoke(s.file)
         _quick.value = QuickChat.send(s, t)
+        val question = _quick.value.turns.last().question
         val mark = _quick.value.nextId
         quickJob?.cancel()
         // Never a stuck "Thinking": if nothing comes back in time, say so and free the bubble.
@@ -641,7 +653,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             delay(QuickChat.GIVE_UP_MS)
             if (_quick.value.busy && _quick.value.nextId == mark) _quick.value = QuickChat.fail(_quick.value)
         }
-        ask(t) { tid, last ->
+        ask(question) { tid, last ->
             if (_quick.value.nextId != mark) return@ask
             quickJob?.cancel()
             _quick.value = if (last == null) QuickChat.fail(_quick.value) else QuickChat.reply(_quick.value, tid, last.id, last.text)

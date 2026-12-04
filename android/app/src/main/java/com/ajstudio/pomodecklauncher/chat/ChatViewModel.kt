@@ -632,7 +632,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
         }
     }
 
+    /** A picture, screenshot or document for the next message, set by the bubble just before it asks. Used once. */
+    @Volatile var nextFile: com.ajstudio.pomodecklauncher.domain.QuickFile? = null
+
     private suspend fun respond(tid: Long, text: String, prev: List<String>) {
+        // A message with a file needs a model that can see it: that is the cloud. The phone's small model and the rules cannot.
+        nextFile?.let { f ->
+            nextFile = null
+            if (!HybridAi.configured) return post(tid, "pomo", Warm.NOT_SET_UP, Cards.note(Warm.NOT_SET_UP))
+            val bytes = withContext(Dispatchers.IO) { runCatching { java.io.File(f.path).readBytes() }.getOrNull() }
+                ?: return post(tid, "pomo", FILE_GONE, Cards.note(FILE_GONE))
+            return cloud(tid, text, prev, bytes to (if (f.isImage) "image/jpeg" else mimeOf(f.name)))
+        }
         // The one-line answer to "Which city?" for a widget that was waiting.
         pendingCity?.let { p ->
             if (p.tid == tid) {
@@ -673,11 +684,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
     }
 
     /** Lane 3: one cloud call. Message, up to two earlier typed lines and goal text only. */
-    private suspend fun cloud(tid: Long, text: String, prev: List<String>) {
+    private fun mimeOf(name: String) = when (name.substringAfterLast('.', "").lowercase()) {
+        "pdf" -> "application/pdf"; "txt", "md" -> "text/plain"; "csv" -> "text/csv"; "png" -> "image/png"; "webp" -> "image/webp"
+        else -> "application/octet-stream"
+    }
+
+    private suspend fun cloud(tid: Long, text: String, prev: List<String>, file: Pair<ByteArray, String>? = null) {
         val goal = withContext(Dispatchers.IO) { Recall.pick(store.all(), text, Route.CLOUD_POSSIBLE) }
         // The usage summary goes only when the person turned that switch on in Deck, Privacy.
         val usage = com.ajstudio.pomodecklauncher.ai.LiveAi.cloudUsage(ctx)
-        val agent = HybridAi.cloudAgent(ChatPrompts.agentUser(text, prev, goal, usage), registry, panelMode)
+        val agent = HybridAi.cloudAgent(ChatPrompts.agentUser(text, prev, goal, usage), registry, panelMode, file)
         if (agent == null) {
             val line = if (!HybridAi.configured) Warm.NOT_SET_UP else Warm.CLOUD_PAUSED
             AiDiag.d { "lane=cloud unavailable configured=${HybridAi.configured}" }
@@ -1016,6 +1032,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
         const val AGENT_REPLY_CHARS = 2000
         const val EMPTY_REPLY = "The cloud answered with nothing. Try asking again."
         const val CAPPED = "That took more steps than I allow in one go, so I stopped. Nothing is half done: anything that changes something waits for your yes."
+        const val FILE_GONE = "I couldn't open that file. Try attaching it again."
         const val HINT = "I didn't quite get that. Try: open Clock, limit an app to 30 min, or how much did I use my phone today."
         private fun Source.chip() = when (this) { Source.ON_DEVICE, Source.LOCAL -> "on phone"; Source.CLOUD -> "cloud"; Source.NONE -> "" }
     }

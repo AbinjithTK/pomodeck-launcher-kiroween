@@ -37,10 +37,11 @@ class QuickChatTest {
         assertEquals(listOf("A", "B"), s.turns.map { it.answer?.text })
     }
 
-    @Test fun `only the last three exchanges are kept`() {
+    @Test fun `the whole talk is kept and only a very long one drops its oldest`() {
         var s = open
-        for (q in listOf("a", "b", "c", "d")) s = QuickChat.reply(QuickChat.send(s, q), 1, null, q.uppercase())
-        assertEquals(listOf("b", "c", "d"), s.turns.map { it.question })
+        val qs = (1..QuickChat.MAX_TURNS + 2).map { "q$it" }
+        for (q in qs) s = QuickChat.reply(QuickChat.send(s, q), 1, null, q.uppercase())
+        assertEquals(qs.takeLast(QuickChat.MAX_TURNS), s.turns.map { it.question })
     }
 
     @Test fun `a failure shows the warm line and never leaves the bubble busy`() {
@@ -56,25 +57,35 @@ class QuickChatTest {
         assertEquals(Warm.CANT_REACH, s.turns.single().answer?.text)
     }
 
-    @Test fun `a late reply after close is dropped`() {
-        val sent = QuickChat.send(open, "hi")
-        val closed = QuickChat.close(sent)
-        assertEquals(closed, QuickChat.reply(closed, 7, 1, "late"))
-        assertFalse(QuickChat.fail(closed).busy)
-        assertTrue(QuickChat.fail(closed).turns.isEmpty())
+    @Test fun `a reply that arrives while the bubble is hidden is waiting when it opens`() {
+        val closed = QuickChat.close(QuickChat.send(open, "hi"))
+        val back = QuickChat.open(QuickChat.reply(closed, 7, 1, "Hello"))
+        assertEquals("Hello", back.turns.single().answer?.text)
+        assertFalse(back.busy)
     }
 
-    @Test fun `a late reply never lands on a question asked after reopening`() {
-        val closed = QuickChat.close(QuickChat.send(open, "old"))
-        val again = QuickChat.send(QuickChat.open(closed), "new")
-        assertTrue(again.nextId > 2)
+    @Test fun `a reply after New never lands on the new talk`() {
+        val fresh = QuickChat.newChat(QuickChat.send(open, "old"))
+        assertEquals(fresh, QuickChat.reply(fresh, 7, 1, "late"))
+        assertTrue(QuickChat.send(fresh, "new").nextId > 2)
     }
 
-    @Test fun `close forgets the turns and the open flag`() {
-        val s = QuickChat.close(QuickChat.reply(QuickChat.send(open, "hi"), 7, 1, "Hello"))
-        assertFalse(s.open)
-        assertTrue(s.turns.isEmpty())
-        assertFalse(s.busy)
+    @Test fun `close only hides and New clears`() {
+        val talk = QuickChat.reply(QuickChat.send(open, "hi"), 7, 1, "Hello")
+        val hidden = QuickChat.close(talk)
+        assertFalse(hidden.open)
+        assertEquals(1, hidden.turns.size)
+        val fresh = QuickChat.newChat(QuickChat.open(hidden))
+        assertTrue(fresh.turns.isEmpty()); assertTrue(fresh.open); assertNull(fresh.threadId)
+    }
+
+    @Test fun `a file goes with the next message and a file alone still asks`() {
+        val f = QuickFile("/c/shot.jpg", "Screenshot", isImage = true)
+        val s = QuickChat.send(QuickChat.attach(open, f), "")
+        assertEquals("What's in this picture?", s.turns.single().question)
+        assertEquals("/c/shot.jpg", s.turns.single().file)
+        assertNull(s.file)
+        assertNull(QuickChat.detach(QuickChat.attach(open, f)).file)
     }
 
     @Test fun `open full chat gives the thread that holds the exchange`() {

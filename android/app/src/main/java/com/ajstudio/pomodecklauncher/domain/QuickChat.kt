@@ -13,7 +13,11 @@ data class QuickButton(val label: String, val act: QuickAct, val primary: Boolea
  */
 data class QuickAnswer(val text: String, val msgId: Long? = null, val buttons: List<QuickButton> = emptyList())
 
-data class QuickTurn(val id: Long, val question: String, val answer: QuickAnswer? = null)
+/** [file] is an attached picture or document (a path in the app's cache), shown with the question and sent with it. */
+data class QuickTurn(val id: Long, val question: String, val answer: QuickAnswer? = null, val file: String? = null, val fileIsImage: Boolean = true)
+
+/** A picture, screenshot or document waiting in the field to go with the next message. */
+data class QuickFile(val path: String, val name: String, val isImage: Boolean)
 
 /** The bubble's own chat. Memory only: the words are saved in the day's quick thread by the chat, not here. */
 data class QuickChatState(
@@ -25,11 +29,14 @@ data class QuickChatState(
     /** The words of a widget ask, carried to the draw flow. */
     val widgetText: String? = null,
     val nextId: Long = 1,
+    /** Attached and not yet sent. */
+    val file: QuickFile? = null,
 )
 
 /** Every change to [QuickChatState] is a pure function, so each step can be tested without a phone. */
 object QuickChat {
-    const val MAX_TURNS = 3
+    /** The bubble keeps the whole talk (it scrolls); only the oldest drop off a long one. */
+    const val MAX_TURNS = 40
     const val WIDGET_CUSTOM = "No ready-made template fits that, so I can build it from your words. Draw a box where you want it. I will ask before anything is sent."
     const val DRAW_IT = "Draw it"
     const val BUILD_IT = "Draw it"
@@ -38,14 +45,27 @@ object QuickChat {
 
     fun open(s: QuickChatState) = s.copy(open = true)
 
-    /** Closing forgets what the bubble showed. The thread is saved and stays in the full chat. The counter goes on, so a late reply never lands on a new question. */
-    fun close(s: QuickChatState) = QuickChatState(nextId = s.nextId)
+    /**
+     * Closing (Back, a tap outside, the close button) only hides the bubble. The talk stays, so opening Pomo again
+     * picks up where it was, and an answer that arrives while it is hidden is waiting there. Only [newChat] clears it.
+     */
+    fun close(s: QuickChatState) = s.copy(open = false)
 
-    /** A question goes in. Nothing happens while one is still waiting, or when the text is empty. */
+    /** "New": a fresh talk in the bubble. The old one is saved in the day's quick thread in the full chat. */
+    fun newChat(s: QuickChatState) = QuickChatState(open = s.open, nextId = s.nextId)
+
+    fun attach(s: QuickChatState, f: QuickFile) = s.copy(file = f)
+    fun detach(s: QuickChatState) = s.copy(file = null)
+
+    /**
+     * A question goes in, with the attached file if there is one. Nothing happens while one is still waiting,
+     * or when there is neither text nor a file. A file alone is sent with a short ask so the model knows what to do.
+     */
     fun send(s: QuickChatState, text: String): QuickChatState {
-        val t = text.trim()
+        val t = text.trim().ifEmpty { if (s.file != null) (if (s.file.isImage) "What's in this picture?" else "What's in this file?") else "" }
         if (t.isEmpty() || s.busy) return s
-        return s.copy(turns = (s.turns + QuickTurn(s.nextId, t)).takeLast(MAX_TURNS), busy = true, nextId = s.nextId + 1)
+        val turn = QuickTurn(s.nextId, t, file = s.file?.path, fileIsImage = s.file?.isImage ?: true)
+        return s.copy(turns = (s.turns + turn).takeLast(MAX_TURNS), busy = true, nextId = s.nextId + 1, file = null)
     }
 
     /** The chat answered the waiting question. A late answer after the bubble closed is dropped. */

@@ -204,7 +204,11 @@ object HybridAi {
             )
         }
 
-    fun cloudAgent(prompt: String, registry: ToolRegistry, panelMode: Boolean): AgentModel? {
+    /**
+     * [file] is an attached picture or document (bytes and its MIME type, such as image/jpeg or application/pdf).
+     * It goes with the first message only, so the model can see it and still call phone tools about it.
+     */
+    fun cloudAgent(prompt: String, registry: ToolRegistry, panelMode: Boolean, file: Pair<ByteArray, String>? = null): AgentModel? {
         if (!configured || !AiConfig.routing.allows(Job.CHAT)) return null
         val decls = declarations(registry, excludeSearch = panelMode)
         val m = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
@@ -224,7 +228,10 @@ object HybridAi {
         }
         return object : AgentModel {
             override suspend fun first(): ModelTurn =
-                CloudGuard.runOr(ASK_CALL_MS, { ModelTurn.Failed(it) }) { turn(chat.sendMessage(prompt)) }
+                CloudGuard.runOr(if (file != null) ASK_CALL_MS * 2 else ASK_CALL_MS, { ModelTurn.Failed(it) }) {
+                    turn(if (file == null) chat.sendMessage(prompt)
+                        else chat.sendMessage(com.google.firebase.ai.type.content("user") { inlineData(file.first, file.second); text(prompt) }))
+                }
 
             override suspend fun answer(results: List<FnResult>): ModelTurn =
                 CloudGuard.runOr(ASK_CALL_MS, { ModelTurn.Failed(it) }) {

@@ -55,6 +55,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
@@ -581,6 +582,13 @@ class QuickBridge(
     val act: (QuickAct) -> Unit,
     val openFull: () -> Unit,
     val close: () -> Unit,
+    /** A picked picture or document, ready for the next message. */
+    val attach: (com.ajstudio.pomodecklauncher.domain.QuickFile) -> Unit = {},
+    val detach: () -> Unit = {},
+    /** A fresh talk in the bubble. */
+    val newChat: () -> Unit = {},
+    /** Take a screenshot (Android asks first), then draw on it. */
+    val screenshot: () -> Unit = {},
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -593,13 +601,18 @@ private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, st
     LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
     LaunchedEffect(s.turns.size, s.busy) { delay(60); scroll.animateScrollTo(scroll.maxValue) }
     LaunchedEffect(text) { if (text.isNotEmpty()) onTyping() }
-    fun go(t: String) { val v = t.trim(); if (v.isNotEmpty() && !s.busy) { text = ""; q.send(v) } }
+    fun go(t: String) { val v = t.trim(); if ((v.isNotEmpty() || s.file != null) && !s.busy) { text = ""; q.send(v) } }
 
     // A small header row: who you are talking to, Full chat once there is a talk, and a close button. No fixed question, no canned chips.
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Pomo", style = PomoText.Small.copy(fontWeight = FontWeight.SemiBold), color = Green, modifier = Modifier.weight(1f))
-        if (s.turns.isNotEmpty() && !s.busy) Text("Full chat", style = PomoText.Small, color = BubbleMuted,
-            modifier = Modifier.clip(RoundedCornerShape(99.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) { q.openFull() }.padding(horizontal = 10.dp, vertical = 10.dp))
+        if (s.turns.isNotEmpty() && !s.busy) {
+            Text("New", style = PomoText.Small, color = BubbleMuted,
+                modifier = Modifier.clip(RoundedCornerShape(99.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) { q.newChat() }
+                    .semantics { contentDescription = "Start a new chat" }.padding(horizontal = 10.dp, vertical = 10.dp))
+            Text("Full chat", style = PomoText.Small, color = BubbleMuted,
+                modifier = Modifier.clip(RoundedCornerShape(99.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) { q.openFull() }.padding(horizontal = 10.dp, vertical = 10.dp))
+        }
         Box(
             Modifier.size(40.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button) { q.close() }
                 .semantics { contentDescription = "Close" },
@@ -618,6 +631,7 @@ private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, st
     ) {
         s.turns.forEachIndexed { i, t ->
             // Your words on the right in a dark pill, Pomo's answer on the left in full, like any chat.
+            t.file?.let { FileThumb(it, t.fileIsImage, Modifier.fillMaxWidth(), alignEnd = true) }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 Text(
                     t.question, style = PomoText.Body, color = BubbleText, maxLines = 4,
@@ -631,13 +645,50 @@ private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, st
             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { QuickAnswerView(t.id, a, q, latest = i == s.turns.lastIndex, still = still) }
         }
     }
-    // The field: roomy, with its own send button, so it reads as a place to talk.
+    // What is attached for the next message, with a way to take it off.
+    s.file?.let { f ->
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            FileThumb(f.path, f.isImage, Modifier.weight(1f), label = f.name)
+            Box(Modifier.size(40.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button) { q.detach() }
+                .semantics { contentDescription = "Remove attachment" }, contentAlignment = Alignment.Center) {
+                Text("\u00D7", style = PomoText.Title, color = BubbleMuted)
+            }
+        }
+    }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.ajstudio.pomodecklauncher.chat.Attach.fromUri(ctx, uri) }
+            if (f != null) q.attach(f) else android.widget.Toast.makeText(ctx, "That file couldn't be added. Up to 15 MB.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    var plusOpen by remember { mutableStateOf(false) }
+    if (plusOpen) Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BubblePill("Photo or file", false) { plusOpen = false; pick.launch(arrayOf("image/*", "application/pdf", "text/plain", "text/csv")) }
+        BubblePill("Screenshot", false) { plusOpen = false; q.screenshot() }
+    }
+    // The field: roomy, with + for files and a screenshot on the left and its own send button, so it reads as a place to talk.
     Row(
         Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 52.dp).background(Surface2, RoundedCornerShape(26.dp))
-            .border(1.dp, if (text.isNotBlank()) Green.copy(alpha = 0.5f) else Color(0xFF2A3240), RoundedCornerShape(26.dp))
-            .padding(start = 16.dp, end = 6.dp),
+            .border(1.dp, if (text.isNotBlank() || s.file != null) Green.copy(alpha = 0.5f) else Color(0xFF2A3240), RoundedCornerShape(26.dp))
+            .padding(start = 6.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(if (plusOpen) Green.copy(alpha = 0.18f) else Color.Transparent)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { plusOpen = !plusOpen }
+                .semantics { contentDescription = if (plusOpen) "Close attach options" else "Attach a photo, file or screenshot" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(16.dp).graphicsLayer { rotationZ = if (plusOpen) 45f else 0f }) {
+                val c = if (plusOpen) Green else BubbleMuted
+                val w = 2.dp.toPx()
+                drawLine(c, androidx.compose.ui.geometry.Offset(size.width / 2, 0f), androidx.compose.ui.geometry.Offset(size.width / 2, size.height), w, androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(c, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        }
+        Spacer(Modifier.width(4.dp))
         Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
             if (text.isEmpty()) Text(if (s.turns.isEmpty()) "Ask Pomo anything" else "Reply", style = PomoText.Body, color = BubbleMuted)
             BasicTextField(
@@ -649,7 +700,7 @@ private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, st
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Ask Pomo" },
             )
         }
-        val ready = text.isNotBlank() && !s.busy
+        val ready = (text.isNotBlank() || s.file != null) && !s.busy
         Box(
             Modifier.size(40.dp).clip(CircleShape).background(if (ready) Green else Color(0xFF1C222C))
                 .clickable(enabled = ready, role = androidx.compose.ui.semantics.Role.Button) { go(text) }
@@ -665,6 +716,28 @@ private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, st
                 drawLine(c, androidx.compose.ui.geometry.Offset(size.width / 2, 0f), androidx.compose.ui.geometry.Offset(size.width * 0.85f, size.height * 0.38f), w, androidx.compose.ui.graphics.StrokeCap.Round)
             }
         }
+    }
+}
+
+/** A picture as a small rounded preview, or a document as its name on a chip. */
+@Composable
+private fun FileThumb(path: String, isImage: Boolean, modifier: Modifier = Modifier, label: String? = null, alignEnd: Boolean = false) {
+    val bmp by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path) {
+        value = if (!isImage) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                android.graphics.BitmapFactory.decodeFile(path, o)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    Box(modifier, contentAlignment = if (alignEnd) Alignment.CenterEnd else Alignment.CenterStart) {
+        val b = bmp
+        if (isImage && b != null) androidx.compose.foundation.Image(b, contentDescription = label ?: "Attached picture",
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.size(width = 120.dp, height = 90.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Color(0xFF2A3240), RoundedCornerShape(12.dp)))
+        else Text(label ?: java.io.File(path).name.substringAfter('-'), style = PomoText.Small, color = BubbleText, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.background(Surface2, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 8.dp))
     }
 }
 
