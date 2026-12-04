@@ -43,8 +43,10 @@ data class QuickState(
     val timers: List<Long> = emptyList(),
     /** The next alarm on the phone, 0 when none. Shown on the clock tower. */
     val alarmAt: Long = 0,
+    /** When the running focus round started, 0 when none. */
+    val focusStart: Long = 0,
 ) {
-    val marks get() = TowerMarks(focusUntil, timers, alarmAt)
+    val marks get() = TowerMarks(focusUntil, timers, alarmAt, focusStart)
 }
 
 object QuickMenu {

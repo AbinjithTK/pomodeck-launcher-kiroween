@@ -86,6 +86,14 @@
             android:windowSoftInputMode="adjustResize" />
         <service android:name=".voice.LiveVoiceService" android:exported="false" android:foregroundServiceType="microphone" />
         <service
+            android:name=".focus.FocusService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="focus round timer the user started, shows time left" />
+        </service>
+        <service
             android:name=".overlay.PomoOverlayService"
             android:exported="false"
             android:foregroundServiceType="specialUse">

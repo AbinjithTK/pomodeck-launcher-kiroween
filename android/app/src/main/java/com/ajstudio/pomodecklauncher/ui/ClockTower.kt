@@ -228,7 +228,8 @@ private fun DrawScope.clockFace(c: Offset, r: Float, nowMs: Long, zone: ZoneId, 
     // Focus round: a green ring around the rim from now to the end, draining as the round runs.
     Tower.focusLeft(m, nowMs)?.let { left ->
         val start = Tower.minuteAngle(nowMs, zone) - 90f
-        val sweep = 360f * left * (Tower.FOCUS_MS / 3_600_000f)
+        // The ring runs on the minute dial from now to the end of the round, so it shrinks as the round runs.
+        val sweep = if (left > 0f) (360f * (m.focusUntil - nowMs) / 3_600_000f).coerceIn(2f, 359f) else 0f
         val rr = r * 1.08f
         val box = Size(rr * 2, rr * 2); val tl = c - Offset(rr, rr)
         drawArc(Glow.copy(alpha = 0.22f * lamp + 0.1f), start, sweep, false, tl, box, style = Stroke(7 * d, cap = StrokeCap.Round))

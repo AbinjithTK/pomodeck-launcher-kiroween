@@ -357,8 +357,14 @@ fun PomoLayer(
                 .background(Brush.radialGradient(listOf(Color(0x66000000), Color.Transparent)), CircleShape),
         )
 
+        // With the graveyard look, holding Pomo charges a green glow behind it instead of a ring (see HoldGlow).
+        val spookyFace by GraveyardTheme.on.collectAsState()
+        if (spookyFace) {
+            androidx.compose.runtime.SideEffect { HoldCharge.value.value = hold.value }
+            HoldGlow(hold.value, popT.value, still, Modifier.offset { IntOffset((x - 48.dp.toPx()).roundToInt(), (y - 48.dp.toPx()).roundToInt()) }.size(face + 96.dp))
+        }
         // The hold ring (fills while the finger is down, bursts at the threshold) and the listening pulse.
-        Canvas(Modifier.offset { IntOffset((x - 10.dp.toPx()).roundToInt(), (y - 10.dp.toPx()).roundToInt()) }.size(face + 20.dp)) {
+        if (!spookyFace) Canvas(Modifier.offset { IntOffset((x - 10.dp.toPx()).roundToInt(), (y - 10.dp.toPx()).roundToInt()) }.size(face + 20.dp)) {
             val c = center
             val r = size.minDimension / 2 - 4.dp.toPx()
             val pr = hold.value
@@ -388,8 +394,9 @@ fun PomoLayer(
                     translationY = (sp.dy + lk.dy + liftAnim.value) * density.density
                     rotationZ = sp.rot + lk.rot + lean.value
                 }
-                .shadow(10.dp, CircleShape)
-                .border(2.dp, if (showing) Green.copy(alpha = 0.7f) else Separator, CircleShape),
+                // The spooky Pomo stands free on a clear background; the plain face keeps its round frame.
+                .then(if (spookyFace) Modifier else Modifier.shadow(10.dp, CircleShape)
+                    .border(2.dp, if (showing) Green.copy(alpha = 0.7f) else Separator, CircleShape)),
         ) {
             PomoFace(mood = say?.mood, size = face, asking = asking, live = (clockOn || showing) && !still && resumed)
             Box(Modifier.size(face)

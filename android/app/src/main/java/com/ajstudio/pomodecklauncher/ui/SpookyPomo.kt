@@ -31,6 +31,54 @@ import com.ajstudio.pomodecklauncher.domain.SpookyPose
 import com.ajstudio.pomodecklauncher.domain.Visemes
 
 private val Lantern = Color(0xFF05EC8C)
+private const val PI = kotlin.math.PI
+
+/** How far a press-and-hold on Pomo has charged, 0..1. The lantern inside brightens with it. */
+object HoldCharge { val value = kotlinx.coroutines.flow.MutableStateFlow(0f) }
+
+/**
+ * The hold cue for the spooky Pomo: a green glow powers up behind it while the finger is down.
+ * The aura swells and brightens, and motes of light spiral in toward Pomo, faster as it charges.
+ * At the threshold the gathered light bursts outward once and the menu opens. Letting go early fades it back.
+ * [charge] is the hold progress 0..1, [pop] the burst 0..1 (1 when no burst is playing). Reduced motion keeps only the glow.
+ */
+@Composable
+fun HoldGlow(charge: Float, pop: Float, still: Boolean, modifier: Modifier = Modifier) {
+    Canvas(modifier.clearAndSetSemantics {}) {
+        val c = center
+        val r = size.minDimension / 2f
+        val face = r * 0.66f // the face fills about two thirds of this box
+        val e = charge * charge * (3f - 2f * charge) // ease in and out
+        if (e > 0.005f) {
+            val ar = face * (1.05f + 0.45f * e)
+            drawCircle(Brush.radialGradient(listOf(Lantern.copy(alpha = 0.55f * e), Lantern.copy(alpha = 0.18f * e), Color.Transparent), c, ar), ar, c)
+            drawCircle(Brush.radialGradient(listOf(Color(0xFFCFFFE8).copy(alpha = 0.28f * e * e), Color.Transparent), c, face * 0.9f), face * 0.9f, c)
+            if (!still) for (i in 0 until 12) {
+                // Each mote joins a little after the one before it, then spirals inward as the charge builds.
+                val k = ((charge - i * 0.035f) / (1f - i * 0.035f)).coerceIn(0f, 1f)
+                if (k <= 0f) continue
+                val ang = (i * 30f + charge * 420f + i * 11f) * (PI.toFloat() / 180f)
+                val rad = face * (1.55f - 0.6f * k) + (i % 3) * 3f * density
+                val p = c + Offset(kotlin.math.cos(ang) * rad, kotlin.math.sin(ang) * rad)
+                val a = (k * (1f - 0.4f * k)).coerceIn(0f, 1f)
+                drawCircle(Lantern.copy(alpha = 0.35f * a), (4f + (i % 2) * 1.5f) * density, p)
+                drawCircle(Color(0xFFE6FFF3).copy(alpha = 0.9f * a), (1.4f + (i % 2) * 0.6f) * density, p)
+            }
+        }
+        if (pop < 1f) {
+            // The burst: the gathered light blooms out and the motes fly away and fade.
+            val t = pop
+            val br = face * (1.0f + 0.9f * t)
+            drawCircle(Brush.radialGradient(listOf(Lantern.copy(alpha = 0.5f * (1f - t)), Color.Transparent), c, br), br, c)
+            if (!still) for (i in 0 until 12) {
+                val ang = (i * 30f + 420f + i * 11f) * (PI.toFloat() / 180f)
+                val rad = face * (0.95f + 1.0f * t)
+                val p = c + Offset(kotlin.math.cos(ang) * rad, kotlin.math.sin(ang) * rad)
+                drawCircle(Color(0xFFE6FFF3).copy(alpha = 0.9f * (1f - t)), (1.8f * (1f - t) + 0.6f) * density, p)
+            }
+        }
+    }
+}
 
 /** One part of the traced art, parsed once. */
 private class ArtPart(val path: Path, val color: Color, val bounds: Rect)
@@ -81,10 +129,13 @@ fun SpookyPomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking:
     val listening by FaceSignal.listening.collectAsState()
     val time = rememberSceneTime(live, still = 2f, frameMs = 16L)
     val parts = remember { Parts }
+    val charge by HoldCharge.value.collectAsState()
     Canvas(modifier.requiredSize(size).graphicsLayer().clearAndSetSemantics {}) {
         val t = time.value
-        val pose = if (live) SpookyMotion.pose(t, mood, asking, listening && !talking, talking, mouth)
+        val base = if (live) SpookyMotion.pose(t, mood, asking, listening && !talking, talking, mouth)
             else SpookyPose(glow = 0.8f)
+        // Holding Pomo powers the lantern up along with the glow behind it.
+        val pose = base.copy(glow = (base.glow + (1f - base.glow) * charge).coerceIn(0f, 1f))
         drawSpooky(parts, pose)
     }
 }

@@ -81,7 +81,11 @@ class MainActivity : ComponentActivity() {
             var settingsStart by remember { mutableStateOf<Pair<String, String?>?>(null) }
             var insightOpen by remember { mutableStateOf(false) }
             var pause by remember { mutableStateOf<Pair<com.ajstudio.pomodecklauncher.data.AppEntry, com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Pause>?>(null) }
+            var focusOpen by remember { mutableStateOf(false) }
+            var focusHold by remember { mutableStateOf<com.ajstudio.pomodecklauncher.data.AppEntry?>(null) }
             androidx.compose.runtime.DisposableEffect(Unit) {
+                vm.onOpenFocus = { focusOpen = true }
+                vm.onFocusHold = { app -> focusHold = app }
                 vm.onOpenChat = { chatOpen = true }
                 openChatRoute = { r -> chatVm.startThread = r.threadId; if (chatOpen) chatVm.open() else chatOpen = true }
                 pendingRoute?.let { pendingRoute = null; openChatRoute?.invoke(it) }
@@ -117,10 +121,10 @@ class MainActivity : ComponentActivity() {
                 vm.onStartWidget = { words -> widgetsVm.startAddWith(words) }
                 // The bubble's quick chat uses the chat's lanes. A web search is answered in place, never opened in a browser.
                 vm.quickAsker = { q, done -> chatVm.panelMode = true; chatVm.panelAsk(q) { tid, last -> chatVm.panelMode = false; done(tid, last) } }
-                onDispose { vm.onReplayIntro = null; openDeck = null; vm.onOpenThread = null; vm.onStartWidget = null; vm.quickAsker = null; openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null; chatVm.hooks = null; chatVm.onLiveCard = null; vm.liveTools = null }
+                onDispose { vm.onReplayIntro = null; openDeck = null; vm.onOpenThread = null; vm.onStartWidget = null; vm.quickAsker = null; openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; vm.onOpenFocus = null; vm.onFocusHold = null; chatVm.onOpenInsight = null; chatVm.hooks = null; chatVm.onLiveCard = null; vm.liveTools = null }
             }
             // A launcher has nowhere to go "back" to; Back just closes Pomo's bubble.
-            BackHandler(enabled = !deckOpen && !chatOpen && !insightOpen && pause == null) {
+            BackHandler(enabled = !deckOpen && !chatOpen && !insightOpen && pause == null && !focusOpen && focusHold == null) {
                 // Back closes the widget sheet or the half drawn box first, then edit mode, then Pomo's bubble.
                 if (widgetsVm.mode != com.ajstudio.pomodecklauncher.ui.WMode.Idle) widgetsVm.cancel() else if (state.editing) vm.setEditing(false) else vm.dismiss()
             }
@@ -204,6 +208,19 @@ class MainActivity : ComponentActivity() {
                     onOpenAnyway = { pause = null; Apps.launch(this@MainActivity, app) },
                     onNotNow = { pause = null })
             }
+            if (focusOpen) com.ajstudio.pomodecklauncher.ui.FocusSheet(
+                all = state.all,
+                onStart = { m, w -> focusOpen = false; vm.startFocus(m, w) },
+                onEnd = { focusOpen = false; vm.endFocus() },
+                onExtend = { vm.extendFocus() },
+                onClose = { focusOpen = false },
+            )
+            focusHold?.let { app ->
+                com.ajstudio.pomodecklauncher.ui.FocusHoldScreen(app,
+                    onKeep = { focusHold = null },
+                    onPass = { focusHold = null; vm.focusPass(app) },
+                    onEnd = { focusHold = null; vm.endFocus(); Apps.launch(this@MainActivity, app) })
+            }
             }
         }
     }
@@ -247,6 +264,7 @@ class MainActivity : ComponentActivity() {
         // On-device inference only runs while the app is in the foreground, which is
         // exactly when a launcher is showing. Prepare Pomo's line here.
         vm.onHomeShown()
+        vm.settleFocus()
         obVm.onResumed()
         vm.refreshApps()
         digestVm.refresh(vm.state.value.all)

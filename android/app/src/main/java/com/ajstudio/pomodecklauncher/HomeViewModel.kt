@@ -267,6 +267,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             is SayAction.Hide -> { dismiss(); setHidden(a.key, true) }
             is SayAction.Unhide -> { dismiss(); setHidden(a.key, false) }
             SayAction.EditHome -> { dismiss(); setEditing(true) }
+            SayAction.OpenFocus -> { dismiss(); onOpenFocus?.invoke() }
             SayAction.UndoLayout -> { dismiss(); undoLayout() }
             SayAction.SectionsUndo -> { dismiss(); setLook(com.ajstudio.pomodecklauncher.domain.Sections.undoIntro(_state.value.look)) }
             is SayAction.MoveSection -> showSectionChoices(a.pkg)
@@ -378,10 +379,57 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val counts = com.ajstudio.pomodecklauncher.domain.LaunchCounts.bump(_state.value.launches, app.key)
         _state.value = _state.value.copy(launches = counts)
         viewModelScope.launch(Dispatchers.IO) { store.setMeta(com.ajstudio.pomodecklauncher.domain.LaunchCounts.KEY, com.ajstudio.pomodecklauncher.domain.LaunchCounts.encode(counts)) }
+        // During a focus round, an app on the waiting list stops for a moment first.
+        val hold = com.ajstudio.pomodecklauncher.domain.Focus.gate(com.ajstudio.pomodecklauncher.focus.FocusStore.round.value, app.component.packageName, System.currentTimeMillis())
+        if (hold is com.ajstudio.pomodecklauncher.domain.Focus.Gate.Wait && onFocusHold != null) { onFocusHold?.invoke(app); return }
         when (val r = com.ajstudio.pomodecklauncher.data.LimitCheck.check(ctx, app.component.packageName)) {
             is com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Pause -> onPause?.invoke(app, r) ?: Apps.launch(ctx, app)
             com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Allow -> Apps.launch(ctx, app)
         }
+    }
+
+    /** Set by MainActivity: the short focus stop for a waiting app. With none set the app simply opens. */
+    var onFocusHold: ((AppEntry) -> Unit)? = null
+    /** Set by MainActivity: opens the focus sheet (start, or the running round). */
+    var onOpenFocus: (() -> Unit)? = null
+
+    /** The 5 minute pass from the focus stop: this app opens freely for 5 minutes. */
+    fun focusPass(app: AppEntry) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.focus.FocusStore.pass(ctx, app.component.packageName) }
+            Apps.launch(ctx, app)
+        }
+    }
+
+    fun startFocus(minutes: Int, waiting: Set<String>) = viewModelScope.launch {
+        withContext(Dispatchers.IO) {
+            com.ajstudio.pomodecklauncher.focus.FocusStore.saveList(ctx, waiting)
+            com.ajstudio.pomodecklauncher.focus.FocusStore.start(ctx, minutes, waiting)
+        }
+        quietUntil = withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta(com.ajstudio.pomodecklauncher.domain.Quiet.META_KEY)) }
+        refreshQuickMenu()
+        say("$minutes minutes. I will stay quiet.", Kind.REPLY, ttlMs = 4_000)
+    }
+
+    fun endFocus() = viewModelScope.launch {
+        withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.focus.FocusStore.end(ctx, early = true) }
+        quietUntil = withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta(com.ajstudio.pomodecklauncher.domain.Quiet.META_KEY)) }
+        refreshQuickMenu()
+        say(com.ajstudio.pomodecklauncher.domain.FocusCopy.ENDED_EARLY, Kind.REPLY, ttlMs = 4_000)
+    }
+
+    fun extendFocus() = viewModelScope.launch {
+        withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.focus.FocusStore.extend(ctx) }
+        refreshQuickMenu()
+    }
+
+    /** Back on home: close a round that ran out while away, and say so once. */
+    fun settleFocus() = viewModelScope.launch {
+        val done = withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.focus.FocusStore.settle(ctx) }
+        refreshQuickMenu()
+        if (done != null) say(com.ajstudio.pomodecklauncher.domain.FocusCopy.doneLine(done), Kind.REACTION,
+            listOf(SayButton(com.ajstudio.pomodecklauncher.domain.FocusCopy.ANOTHER, SayAction.OpenFocus, primary = true),
+                SayButton(com.ajstudio.pomodecklauncher.domain.FocusCopy.BREAK, SayAction.Dismiss)), mood = Mood.HAPPY)
     }
 
     /** Set by MainActivity to show the pause screen. With none set the app simply opens. */
@@ -1415,6 +1463,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     voiceReady = com.ajstudio.pomodecklauncher.ai.HybridAi.configured,
                     live = voice?.active == true,
                     timers = runningTimers(),
+                    focusStart = com.ajstudio.pomodecklauncher.focus.FocusStore.load(ctx)?.start ?: 0L,
                     alarmAt = runCatching { ctx.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime ?: 0L }.getOrDefault(0L),
                 )
             }
@@ -1436,7 +1485,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         when (id) {
             com.ajstudio.pomodecklauncher.domain.QuickId.CHAT -> quickOpenFull()
             com.ajstudio.pomodecklauncher.domain.QuickId.TALK -> if (voice?.active == true) stopLive() else setLive(true)
-            com.ajstudio.pomodecklauncher.domain.QuickId.FOCUS -> toggleFocus()
+            com.ajstudio.pomodecklauncher.domain.QuickId.FOCUS -> onOpenFocus?.invoke() ?: startFocus(com.ajstudio.pomodecklauncher.domain.Focus.DEFAULT_MIN, emptySet())
             com.ajstudio.pomodecklauncher.domain.QuickId.QUIET -> toggleQuiet()
             com.ajstudio.pomodecklauncher.domain.QuickId.ON_TOP -> { setOverlay(!_quickMenu.value.onTop); viewModelScope.launch { delay(500); refreshQuickMenu() } }
             else -> Unit
@@ -1453,32 +1502,6 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         refreshQuickMenu()
         // The reply goes through even though Quiet may now be on: the person just asked for it.
         say(if (q > now) "Quiet. " + com.ajstudio.pomodecklauncher.domain.Quiet.stateLine(q, now, zone) + "." else "I am back.", Kind.REPLY, ttlMs = 4_000)
-    }
-
-    /** Focus uses the app's own task timer: a task with one wait step. The clock app is not involved. */
-    private fun toggleFocus() = viewModelScope.launch {
-        val now = System.currentTimeMillis()
-        val line = withContext(Dispatchers.IO) {
-            val until = com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta(QUICK_FOCUS_UNTIL))
-            if (until > now) {
-                store.meta(QUICK_FOCUS_TASK)?.toLongOrNull()?.let { store.setTaskState(it, TaskState.CANCELLED, now) }
-                store.setMeta(QUICK_FOCUS_UNTIL, "0")
-                "Round ended."
-            } else {
-                val m = com.ajstudio.pomodecklauncher.domain.QuickMenu.FOCUS_MINUTES
-                val end = now + m * 60_000L
-                val id = store.create("Focus round", listOf(com.ajstudio.pomodecklauncher.domain.NewStep(com.ajstudio.pomodecklauncher.domain.StepKind.WAIT, "Wait $m min", com.ajstudio.pomodecklauncher.domain.WaitSpec.inMinutes(m))), now)
-                store.setMeta(QUICK_FOCUS_TASK, id.toString())
-                store.setMeta(QUICK_FOCUS_UNTIL, end.toString())
-                val q = com.ajstudio.pomodecklauncher.domain.Quiet.withFocus(com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta(com.ajstudio.pomodecklauncher.domain.Quiet.META_KEY)), end, now)
-                store.setMeta(com.ajstudio.pomodecklauncher.domain.Quiet.META_KEY, q.toString())
-                quietUntil = q
-                "$m minutes. I will stay quiet."
-            }
-        }
-        refreshQuickMenu()
-        say(line, Kind.REPLY, ttlMs = 4_000)
-        runTasks()
     }
 
     private val QUICK_FOCUS_UNTIL = "pomo.focus_until"

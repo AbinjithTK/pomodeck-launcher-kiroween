@@ -15,6 +15,8 @@ data class TowerMarks(
     val timers: List<Long> = emptyList(),
     /** The next alarm on the phone, 0 when none. */
     val alarmAt: Long = 0,
+    /** When the running focus round started, 0 when unknown. */
+    val focusStart: Long = 0,
 )
 
 object Tower {
@@ -28,8 +30,11 @@ object Tower {
     fun focusRunning(m: TowerMarks, now: Long) = m.focusUntil > now
 
     /** Share of the focus round still to go, 1 at the start and 0 at the end. Null with no round. */
-    fun focusLeft(m: TowerMarks, now: Long): Float? =
-        if (!focusRunning(m, now)) null else ((m.focusUntil - now).toFloat() / FOCUS_MS).coerceIn(0f, 1f)
+    fun focusLeft(m: TowerMarks, now: Long): Float? {
+        if (!focusRunning(m, now)) return null
+        val length = if (m.focusStart in 1 until m.focusUntil) m.focusUntil - m.focusStart else FOCUS_MS
+        return ((m.focusUntil - now).toFloat() / length).coerceIn(0f, 1f)
+    }
 
     /** Running timers, soonest first. */
     fun timersLeft(m: TowerMarks, now: Long): List<Long> = m.timers.filter { it > now }.sorted()

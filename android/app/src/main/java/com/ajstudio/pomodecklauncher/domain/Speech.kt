@@ -34,6 +34,8 @@ sealed class SayAction {
     object ApplyInsight : SayAction()
     object Dismiss : SayAction()
     object EditHome : SayAction()
+    /** Opens the focus sheet, ready to start another round. */
+    object OpenFocus : SayAction()
     /** Take back the last home change (the 24 hour Undo). */
     object UndoLayout : SayAction()
     /** The first Sections line's Undo: the look goes back to Grid. */
