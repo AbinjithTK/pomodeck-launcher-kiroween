@@ -1414,9 +1414,21 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     onTop = OverlayState.isOn(store::meta),
                     voiceReady = com.ajstudio.pomodecklauncher.ai.HybridAi.configured,
                     live = voice?.active == true,
+                    timers = runningTimers(),
+                    alarmAt = runCatching { ctx.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime ?: 0L }.getOrDefault(0L),
                 )
             }
         }
+    }
+
+    /** End times of started task waits, the focus round left out. Read on the IO thread. */
+    private fun runningTimers(): List<Long> {
+        val now = System.currentTimeMillis()
+        val focusTask = store.meta(QUICK_FOCUS_TASK)?.toLongOrNull()
+        return store.tasks().filter { it.state == TaskState.ACTIVE && it.id != focusTask }
+            .flatMap { store.steps(it.id) }
+            .filter { it.kind == StepKind.WAIT && it.state == com.ajstudio.pomodecklauncher.domain.StepState.PENDING && it.dueAt > now }
+            .map { it.dueAt }
     }
 
     /** Settings is opened by the activity (it owns that screen); everything else is handled here. */
@@ -1575,6 +1587,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     mood = Mood.CALM)
             }
             refreshDeck()
+            refreshQuickMenu() // a timer that just started or ended shows on the clock tower
             o.wakeAt?.let { at -> delay((at - System.currentTimeMillis()).coerceAtLeast(0) + 500); runTasks() }
         }
     }

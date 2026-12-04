@@ -266,7 +266,9 @@ fun HomeScreen(
                         if (digestPage && digestUi != null && page == total - 1) DigestPage(digestUi, state.all, onLaunch) else
                         if (page >= pages.size) WidgetPage(widgets, page - pages.size, false, still) else
                         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                            if (page == 0) Clock(state.look, onHideClock, animate = !still)
+                            if (page == 0) Clock(state.look, onHideClock, animate = !still,
+                                marks = quickMenu?.state?.marks ?: com.ajstudio.pomodecklauncher.domain.TowerMarks(),
+                                onTower = quickMenu?.let { q -> { q.onPick(com.ajstudio.pomodecklauncher.domain.QuickId.FOCUS) } })
                             val top = if (page == 0) clockH else 0.dp
                             val items = pages[page]
                             // Sections: page one is a few short rows with a small name above each. The saved order is untouched.
@@ -382,21 +384,28 @@ internal fun PageDots(count: Int, current: Int) {
 }
 
 @Composable
-internal fun Clock(look: com.ajstudio.pomodecklauncher.domain.LookPrefs = com.ajstudio.pomodecklauncher.domain.LookPrefs(), onHide: ((clock: Boolean) -> Unit)? = null, animate: Boolean = false) {
+internal fun Clock(
+    look: com.ajstudio.pomodecklauncher.domain.LookPrefs = com.ajstudio.pomodecklauncher.domain.LookPrefs(), onHide: ((clock: Boolean) -> Unit)? = null, animate: Boolean = false,
+    /** Focus round, timers and the next alarm, shown on the clock tower. */
+    marks: com.ajstudio.pomodecklauncher.domain.TowerMarks = com.ajstudio.pomodecklauncher.domain.TowerMarks(),
+    /** Tapping the tower starts or ends a focus round. */
+    onTower: (() -> Unit)? = null,
+) {
     if (!look.showClock && !look.showDate) return
     val now by produceState(Date()) {
         while (true) { value = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) }
     }
     val h = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(look.showClock, look.showDate).dp
-    Box(Modifier.fillMaxWidth().height(h)) {
-    // The fallen clock tower sits in the empty space right of the time, only with the graveyard look on.
+    // With the graveyard look the time lives only on the fallen clock tower: no big digits above it.
     if (look.graveyard && look.showClock) {
-        val cal = remember(now) { java.util.Calendar.getInstance().apply { time = now } }
-        FallenClockTower(
-            cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), animate,
-            Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 2.dp).size(156.dp, 88.dp),
+        ClockTower(
+            now.time, java.time.ZoneId.systemDefault(), marks, showLine = look.showDate, animate = animate, height = h - 8.dp,
+            onTap = onTower, onHold = onHide?.let { { it(true) } },
+            modifier = Modifier.padding(top = 8.dp),
         )
+        return
     }
+    Box(Modifier.fillMaxWidth().height(h)) {
     Column(Modifier.height(h).padding(start = 6.dp, top = 26.dp)) {
         if (look.showClock) {
             val hold = if (onHide == null) Modifier else Modifier.combinedClickable(

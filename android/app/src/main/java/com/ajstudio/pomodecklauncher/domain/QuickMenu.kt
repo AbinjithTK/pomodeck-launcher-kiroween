@@ -39,7 +39,13 @@ data class QuickState(
     val floating: Boolean = false,
     /** Live voice is running: Talk shows "Listening" and picking it again stops it. */
     val live: Boolean = false,
-)
+    /** When each running task timer ends (the focus round is not one of them). Shown on the clock tower. */
+    val timers: List<Long> = emptyList(),
+    /** The next alarm on the phone, 0 when none. Shown on the clock tower. */
+    val alarmAt: Long = 0,
+) {
+    val marks get() = TowerMarks(focusUntil, timers, alarmAt)
+}
 
 object QuickMenu {
     const val FOCUS_MINUTES = 25
