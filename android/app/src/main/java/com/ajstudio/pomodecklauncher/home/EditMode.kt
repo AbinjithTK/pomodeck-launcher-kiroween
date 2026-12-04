@@ -357,10 +357,11 @@ fun EditHome(
         val s = i - Reorder.pageStart(pageNow, capsNow)
         val r = local(pagerRect)
         val hPad = with(density) { 16.dp.toPx() }
-        if (pageNow == 0 && sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secsRef, s)?.let { (k, c) ->
+        if (pageNow == 0 && sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.cellOf(secsRef, s)?.let { c ->
             val cw = (r.width - 2 * hPad) / com.ajstudio.pomodecklauncher.domain.Sections.ROW
-            val rowTop = with(density) { (clockH + (SectionHeaderH + HomeCell + SectionGap) * k + SectionHeaderH).toPx() }
-            return Offset(r.left + hPad + cw * c + cw / 2, r.top + rowTop + drop)
+            val secTop = com.ajstudio.pomodecklauncher.domain.Sections.topOf(secsRef, c.section, SectionHeaderH.value, HomeCell.value, SectionGap.value).dp
+            val rowTop = with(density) { (clockH + secTop + SectionHeaderH + HomeCell * c.row).toPx() }
+            return Offset(r.left + hPad + cw * c.col + cw / 2, r.top + rowTop + drop)
         }
         val cellW = (r.width - 2 * hPad) / cols
         val top = if (pageNow == 0) with(density) { clockH.toPx() } else 0f
@@ -481,24 +482,24 @@ fun EditHome(
                         val top = if (page == 0) clockH else 0.dp
                         val secs = if (page == 0 && sectionsMode) secsNow else null
                         val cellP = if (secs != null) sectionCellW else cellW
-                        val stride = SectionHeaderH + HomeCell + SectionGap
+                        fun secTop(k: Int) = com.ajstudio.pomodecklauncher.domain.Sections.topOf(secs.orEmpty(), k, SectionHeaderH.value, HomeCell.value, SectionGap.value).dp
                         secs?.forEachIndexed { k, s ->
                             val hot = hoverSec == k
                             // The section an app is dragged over opens up: a soft green frame and a slight grow.
                             val grow by animateFloatAsState(if (hot) 1.03f else 1f, if (still) snap() else tween(160), label = "secGrow")
-                            Box(Modifier.offset(y = top + stride * k).fillMaxWidth().height(SectionHeaderH + HomeCell).graphicsLayer { scaleX = grow; scaleY = grow }
+                            Box(Modifier.offset(y = top + secTop(k)).fillMaxWidth().height(SectionHeaderH + HomeCell * com.ajstudio.pomodecklauncher.domain.Sections.rowsOf(s)).graphicsLayer { scaleX = grow; scaleY = grow }
                                 .then(if (hot) Modifier.background(Green.copy(alpha = 0.08f), RoundedCornerShape(16.dp)).border(1.5.dp, Green.copy(alpha = 0.7f), RoundedCornerShape(16.dp)) else Modifier)) {
                                 if (s.size == 0) Text("Drop apps here", style = PomoText.Small, color = TextMuted, modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 40.dp))
                             }
-                            com.ajstudio.pomodecklauncher.ui.SectionHeader(s.name, Modifier.offset(y = top + stride * k), hot = hot, onClick = { renaming = k },
+                            com.ajstudio.pomodecklauncher.ui.SectionHeader(s.name, Modifier.offset(y = top + secTop(k)), hot = hot, onClick = { renaming = k },
                                 menu = if (sectionOps == null) null else com.ajstudio.pomodecklauncher.ui.SectionMenu(
                                     rename = { renaming = k }, delete = { sectionOps.delete(k) }, up = { sectionOps.move(k, -1) }, down = { sectionOps.move(k, 1) },
                                     canUp = k > 0, canDown = k < secs.lastIndex))
                         }
                         items.forEachIndexed { i, app ->
                             androidx.compose.runtime.key(app.key) {
-                                val place = secs?.let { com.ajstudio.pomodecklauncher.domain.Sections.placeOf(it, i) }
-                                val target = with(density) { if (place != null) IntOffset((cellP * place.second).roundToPx(), (top + stride * place.first + SectionHeaderH).roundToPx()) else IntOffset((cellW * (i % cols)).roundToPx(), (top + HomeCell * (i / cols)).roundToPx()) }
+                                val place = secs?.let { com.ajstudio.pomodecklauncher.domain.Sections.cellOf(it, i) }
+                                val target = with(density) { if (place != null) IntOffset((cellP * place.col).roundToPx(), (top + secTop(place.section) + SectionHeaderH + HomeCell * place.row).roundToPx()) else IntOffset((cellW * (i % cols)).roundToPx(), (top + HomeCell * (i / cols)).roundToPx()) }
                                 val at by animateIntOffsetAsState(
                                     target, if (still) snap() else spring(stiffness = Spring.StiffnessMediumLow), label = "slot",
                                 )

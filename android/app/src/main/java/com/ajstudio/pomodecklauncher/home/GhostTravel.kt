@@ -35,9 +35,9 @@ object GhostTravel {
     /** How the ghost is drawn at a time: position, bank (degrees, leans into travel), bob (cells, only while flying), landing squash. */
     data class Pose(val x: Float, val y: Float, val bankDeg: Float, val bobCells: Float, val scaleX: Float, val scaleY: Float)
 
-    fun pose(path: List<Pair<Int, Int>>, t: Int, cols: Int = Int.MAX_VALUE): Pose {
-        val (x, y) = at(path, t, cols)
-        val a = at(path, t - 20, cols); val b = at(path, t + 20, cols)
+    fun pose(path: List<Pair<Int, Int>>, t: Int, cols: Int = Int.MAX_VALUE, rowMin: Int = 0, rowMax: Int = Int.MAX_VALUE): Pose {
+        val (x, y) = at(path, t, cols, rowMin, rowMax)
+        val a = at(path, t - 20, cols, rowMin, rowMax); val b = at(path, t + 20, cols, rowMin, rowMax)
         val vx = b.first - a.first
         val speed = kotlin.math.sqrt(vx * vx + (b.second - a.second) * (b.second - a.second))
         val bank = (vx * 40f).coerceIn(-BANK_MAX, BANK_MAX)
@@ -52,9 +52,9 @@ object GhostTravel {
     /**
      * Absolute cell position (col, row) at [t] ms along [path] (start, peeks, end). Each leg is a gentle arc (sideways
      * bulge, zero at both ends, side alternates per leg) eased in and out. At or after [MS] it is the end.
-     * [cols] keeps the arc inside the page's columns.
+     * [cols] keeps the arc inside the page's columns; [rowMin] and [rowMax] keep it inside a section's rows.
      */
-    fun at(path: List<Pair<Int, Int>>, t: Int, cols: Int = Int.MAX_VALUE): Pair<Float, Float> {
+    fun at(path: List<Pair<Int, Int>>, t: Int, cols: Int = Int.MAX_VALUE, rowMin: Int = 0, rowMax: Int = Int.MAX_VALUE): Pair<Float, Float> {
         val end = path.last()
         if (path.size < 2 || t >= MS) return end.first.toFloat() to end.second.toFloat()
         val leg = legMs(path.size - 2)
@@ -69,7 +69,7 @@ object GhostTravel {
                 // arc is a fraction of the leg length, applied along the leg's perpendicular
                 val x = a.first + dx * p - dy * arc
                 val y = a.second + dy * p + dx * arc
-                return x.coerceIn(0f, (cols - 1).coerceAtLeast(0).toFloat()) to y.coerceAtLeast(0f)
+                return x.coerceIn(0f, (cols - 1).coerceAtLeast(0).toFloat()) to y.coerceIn(rowMin.coerceAtLeast(0).toFloat(), maxOf(rowMin, rowMax).coerceAtLeast(0).toFloat())
             }
             rest -= leg
             if (k < path.size - 2) {

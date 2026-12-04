@@ -48,7 +48,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The trip a haunted app makes: from its old cell over one or two spots to the gap it slips into (page cells, col to row). */
-data class GhostTrip(val id: Int, val path: List<Pair<Int, Int>>, val cellW: Dp, val cellH: Dp, val fresh: Boolean, val peeks: Int, val cols: Int = Int.MAX_VALUE)
+data class GhostTrip(val id: Int, val path: List<Pair<Int, Int>>, val cellW: Dp, val cellH: Dp, val fresh: Boolean, val peeks: Int, val cols: Int = Int.MAX_VALUE,
+    val rowMin: Int = 0, val rowMax: Int = Int.MAX_VALUE)
 
 /**
  * A haunted app. With [avatar] on (the home grid) it is drawn as a small ghost that keeps the app's name; the
@@ -91,7 +92,7 @@ fun HauntedTile(
                 while (true) {
                     val t = ((androidx.compose.runtime.withFrameNanos { it } - t0) / 1_000_000L).toInt().coerceAtMost(GhostTravel.TOTAL_MS)
                     clock.floatValue = t.toFloat()
-                    val pose = GhostTravel.pose(trip.path, t, trip.cols)
+                    val pose = GhostTravel.pose(trip.path, t, trip.cols, trip.rowMin, trip.rowMax)
                     field?.set(page, pose.x, pose.y)
                     if (t >= GhostTravel.TOTAL_MS) break
                 }
@@ -144,7 +145,7 @@ fun HauntedTile(
                     Modifier
                         .graphicsLayer {
                             val now = if (started) clock.floatValue.toInt() else 0
-                            val po = GhostTravel.pose(trip.path, (now - lag).coerceAtLeast(0), trip.cols)
+                            val po = GhostTravel.pose(trip.path, (now - lag).coerceAtLeast(0), trip.cols, trip.rowMin, trip.rowMax)
                             translationX = (po.x - slotCol) * trip.cellW.toPx(); translationY = (po.y + po.bobCells - slotRow) * trip.cellH.toPx()
                             rotationZ = po.bankDeg
                             val fade = if (now < lag || now >= GhostTravel.MS) 0f else GhostTravel.morph(now, trip.fresh)
@@ -158,7 +159,7 @@ fun HauntedTile(
                 Modifier
                     .graphicsLayer {
                         if (trip != null && running) {
-                            val po = GhostTravel.pose(trip.path, ms, trip.cols)
+                            val po = GhostTravel.pose(trip.path, ms, trip.cols, trip.rowMin, trip.rowMax)
                             translationX = (po.x - slotCol) * trip.cellW.toPx(); translationY = (po.y + po.bobCells - slotRow) * trip.cellH.toPx()
                             rotationZ = po.bankDeg; scaleX = po.scaleX; scaleY = po.scaleY
                         }

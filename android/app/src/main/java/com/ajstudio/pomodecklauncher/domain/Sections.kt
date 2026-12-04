@@ -1,6 +1,6 @@
 package com.ajstudio.pomodecklauncher.domain
 
-/** One named group on the first home page: a name and how many apps (one row, at most [Sections.ROW]). */
+/** One named group on the first home page: a name and how many apps. It wraps onto more rows of [Sections.ROW]. */
 data class Sec(val name: String, val size: Int)
 
 /** Which layout the first home page uses. Grid is the classic rows of apps. Saved order is the same in both. */
@@ -53,7 +53,7 @@ object Sections {
         var left = count
         for (s in stored) {
             if (out.size >= MAX_SECTIONS) break
-            val n = minOf(s.size.coerceIn(0, ROW), left)
+            val n = minOf(s.size.coerceAtLeast(0), left)
             out += Sec(cleanName(s.name, out.size), n); left -= n
         }
         // Apps that no section holds (new ones, or those of a deleted section) wait in an Unsorted row.
@@ -61,16 +61,47 @@ object Sections {
         val first = stored.isEmpty()
         if (left > 0 && !first) {
             val last = out.lastOrNull()
-            if (last != null && last.name == UNSORTED && last.size < ROW) {
-                val add = minOf(ROW - last.size, left)
-                out[out.lastIndex] = last.copy(size = last.size + add); left -= add
+            if (last != null && last.name == UNSORTED) {
+                out[out.lastIndex] = last.copy(size = last.size + left); left = 0
+            } else if (out.size < MAX_SECTIONS) {
+                out += Sec(UNSORTED, left); left = 0
             }
         }
         while (left > 0 && out.size < MAX_SECTIONS) {
             val n = minOf(ROW, left)
-            out += Sec(if (first) nameAt(out.size) else UNSORTED, n); left -= n
+            out += Sec(nameAt(out.size), n); left -= n
         }
+        // No room for another section: the last one holds the rest, so no app is ever dropped.
+        if (left > 0 && out.isNotEmpty()) out[out.lastIndex] = out.last().let { it.copy(size = it.size + left) }
         return out
+    }
+
+    /** Rows a section takes: its apps wrap in rows of [ROW]; an empty section keeps one row to drop into. */
+    fun rowsOf(s: Sec) = maxOf(1, (s.size + ROW - 1) / ROW)
+
+    /** Rows taken by the sections before [k]. */
+    fun rowBase(secs: List<Sec>, k: Int) = secs.take(k).sumOf { rowsOf(it) }
+
+    /** Top of section [k]'s header, from the top of the first header. */
+    fun topOf(secs: List<Sec>, k: Int, header: Float, cell: Float, gap: Float): Float =
+        secs.take(k).fold(0f) { acc, s -> acc + header + rowsOf(s) * cell + gap }
+
+    /** Height of all sections, from the first header to the bottom of the last row. */
+    fun height(secs: List<Sec>, header: Float, cell: Float, gap: Float): Float =
+        if (secs.isEmpty()) 0f else topOf(secs, secs.size, header, cell, gap) - gap
+
+    /** Section, row inside it, and column of the app at an index on page one. */
+    data class Cell(val section: Int, val row: Int, val col: Int)
+    fun cellOf(secs: List<Sec>, index: Int): Cell? {
+        val (k, c) = placeOf(secs, index) ?: return null
+        return Cell(k, c / ROW, c % ROW)
+    }
+
+    /** The page-one indices section [k] holds, or null when there is no such section or it is empty. */
+    fun rangeOf(secs: List<Sec>, k: Int): IntRange? {
+        if (k !in secs.indices || secs[k].size == 0) return null
+        val s = startOf(secs, k)
+        return s until s + secs[k].size
     }
 
     /** A new empty section at the end, or null when the name is empty or there is no room for another row ([room] rows fit). */
@@ -147,8 +178,8 @@ object Sections {
     data class Moved<T>(val apps: List<T>, val secs: List<Sec>)
 
     /**
-     * The app at [index] goes to the end of section [to]. A full section swaps its last app back instead,
-     * so every section keeps one row. Apps past page one never move. Returns null when nothing would change.
+     * The app at [index] goes to the end of section [to]. The section grows (it wraps onto another row) and no
+     * other app moves. Apps past page one never move. Returns null when nothing would change.
      */
     fun <T> moveToSection(apps: List<T>, secs: List<Sec>, index: Int, to: Int): Moved<T>? {
         val total = secs.sumOf { it.size }
@@ -157,7 +188,6 @@ object Sections {
         if (to !in secs.indices || to == from || total > apps.size) return null
         val groups = secs.indices.map { k -> apps.subList(startOf(secs, k), startOf(secs, k) + secs[k].size).toMutableList() }
         val app = groups[from].removeAt(index - startOf(secs, from))
-        if (groups[to].size >= ROW) groups[from].add(groups[to].removeAt(groups[to].lastIndex))
         groups[to].add(app)
         val names = secs.map { it.name }
         // An emptied section stays until the person deletes it.
@@ -168,23 +198,28 @@ object Sections {
     /** The section whose header or row holds [y] (from the top of the first header), or null above the first or below the last. */
     fun bandAt(secs: List<Sec>, y: Float, header: Float, cell: Float, gap: Float): Int? {
         if (y < 0f || secs.isEmpty()) return null
-        val stride = header + cell + gap
-        val k = (y / stride).toInt()
-        return if (k in secs.indices && y - k * stride < header + cell) k else null
+        for (k in secs.indices) {
+            val t = topOf(secs, k, header, cell, gap)
+            if (y >= t && y < t + header + rowsOf(secs[k]) * cell) return k
+        }
+        return null
     }
 
     /** Where the section's row sits and where a point falls. All numbers in one unit. [y] is measured from the top of the first header. */
     fun slotAt(secs: List<Sec>, x: Float, y: Float, cellW: Float, header: Float, cell: Float, gap: Float, strict: Boolean): Int? {
         if (x < 0f || y < 0f || cellW <= 0f || secs.isEmpty()) return null
-        val stride = header + cell + gap
-        val k = (y / stride).toInt().coerceAtMost(secs.lastIndex)
-        val inK = y - k * stride
-        val inRow = inK >= header && inK < header + cell
+        var k = secs.lastIndex
+        for (j in secs.indices) if (y < topOf(secs, j + 1, header, cell, gap)) { k = j; break }
+        val inK = y - topOf(secs, k, header, cell, gap)
+        val rows = rowsOf(secs[k])
+        val inRow = inK >= header && inK < header + rows * cell
         if (strict && !inRow) return null
         val col = (x / cellW).toInt()
-        if (col >= ROW || (strict && col >= secs[k].size)) return null
+        if (col >= ROW) return null
+        val c = ((inK - header) / cell).toInt().coerceIn(0, rows - 1) * ROW + col
+        if (strict && c >= secs[k].size) return null
         if (secs[k].size == 0) return if (strict) null else startOf(secs, k)
-        return startOf(secs, k) + col.coerceAtMost(secs[k].size - 1)
+        return startOf(secs, k) + c.coerceAtMost(secs[k].size - 1)
     }
 
     /** The one line, once, with Undo: shown the first time Sections is on. */

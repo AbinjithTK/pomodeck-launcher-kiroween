@@ -24,11 +24,13 @@ object HauntMove {
     data class Plan(val from: Int, val to: Int, val peeks: List<Int>)
 
     /** Pick where the app at grid index [from] hides. Null when it has nowhere to go. Same seed, same plan. */
-    fun plan(size: Int, from: Int, caps: Reorder.Caps, rnd: Random): Plan? {
+    /** [within]: page-one Sections keep the run inside the app's own section (absolute indices, must hold [from]). */
+    fun plan(size: Int, from: Int, caps: Reorder.Caps, rnd: Random, within: IntRange? = null): Plan? {
         if (from !in 0 until size) return null
         val page = Reorder.pageOf(from, caps)
-        val start = Reorder.pageStart(page, caps)
-        val end = minOf(size, start + cap(page, caps))
+        var start = Reorder.pageStart(page, caps)
+        var end = minOf(size, start + cap(page, caps))
+        if (within != null && from in within) { start = maxOf(start, within.first); end = minOf(end, within.last + 1) }
         val others = (start until end).filter { it != from }
         if (others.isEmpty()) return null
         val far = others.filter { abs(it - from) >= 2 } // one place along would look like a swap
@@ -47,8 +49,8 @@ object HauntMove {
     }
 
     /** Move [item] with a fresh plan. Null when it is not in [grid] or has nowhere to go. */
-    fun <T> flee(grid: List<T>, item: T, caps: Reorder.Caps, rnd: Random): Pair<Plan, List<T>>? {
-        val p = plan(grid.size, grid.indexOf(item), caps, rnd) ?: return null
+    fun <T> flee(grid: List<T>, item: T, caps: Reorder.Caps, rnd: Random, within: IntRange? = null): Pair<Plan, List<T>>? {
+        val p = plan(grid.size, grid.indexOf(item), caps, rnd, within) ?: return null
         return p to insertMove(grid, p.from, p.to)
     }
 

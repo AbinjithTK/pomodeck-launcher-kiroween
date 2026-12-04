@@ -30,12 +30,18 @@ object HauntRoam {
         val layouts = LayoutStore<AppEntry>(store, key = { it.key })
         val every = Apps.load(c)
         val res = layouts.resolve(every, Apps.dock(c, every))
+        val look = LookPrefs.from(store::meta)
         var grid = res.grid
         var moved = 0
         val before = grid
         for (pkg in haunted.sorted()) {
             val app = grid.firstOrNull { it.component.packageName == pkg } ?: continue
-            HauntMove.flee(grid, app, caps, rnd)?.let { grid = it.second; moved++ }
+            // Sections on page one: a roam stays inside the app's own section, so no section changes size.
+            val secs = if (com.ajstudio.pomodecklauncher.home.sectionsOn(look, res.favs)) com.ajstudio.pomodecklauncher.domain.Sections.fit(
+                com.ajstudio.pomodecklauncher.domain.Sections.decode(store.meta(com.ajstudio.pomodecklauncher.domain.Sections.KEY)), minOf(caps.first, grid.size)) else emptyList()
+            val i = grid.indexOf(app)
+            val within = com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secs, i)?.first?.let { com.ajstudio.pomodecklauncher.domain.Sections.rangeOf(secs, it) }
+            HauntMove.flee(grid, app, caps, rnd, within)?.let { grid = it.second; moved++ }
         }
         if (moved == 0) return 0
         // The original order is stored once, before the first move.

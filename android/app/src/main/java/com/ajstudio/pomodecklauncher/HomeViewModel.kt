@@ -1347,7 +1347,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (s.editing || pendingHop != null) return
         val app = s.apps.firstOrNull { it.component.packageName == pkg } ?: return
         val c = caps ?: com.ajstudio.pomodecklauncher.home.Reorder.Caps(s.look.columns * 3, s.look.columns * 5)
-        val p = com.ajstudio.pomodecklauncher.domain.HauntMove.plan(s.apps.size, s.apps.indexOf(app), c, kotlin.random.Random.Default) ?: return
+        val idx = s.apps.indexOf(app)
+        // Sections on page one: the run and the landing stay inside the app's own section.
+        val secs = sectionsNow()
+        val within = com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secs, idx)?.first?.let { com.ajstudio.pomodecklauncher.domain.Sections.rangeOf(secs, it) }
+        val p = com.ajstudio.pomodecklauncher.domain.HauntMove.plan(s.apps.size, idx, c, kotlin.random.Random.Default, within) ?: return
         if (store.meta(BASE_KEY).isNullOrEmpty()) saveBase(s.apps)
         val hop = Hop(++hopId, pkg, p.from, p.to, p.peeks, fresh)
         pendingHop = hop

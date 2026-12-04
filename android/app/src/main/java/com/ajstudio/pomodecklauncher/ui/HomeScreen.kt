@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -323,7 +324,7 @@ fun HomeScreen(
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
                         if (digestPage && digestUi != null && page == total - 1) DigestPage(digestUi, state.all, launch) else
                         if (page >= pages.size) WidgetPage(widgets, page - pages.size, false, still) else
-                        Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                        Box(Modifier.fillMaxSize().then(if (page == 0 && sectionsMode) Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier).padding(horizontal = 16.dp)) {
                             if (page == 0) Clock(state.look, onHideClock, animate = !still,
                                 marks = quickMenu?.state?.marks ?: com.ajstudio.pomodecklauncher.domain.TowerMarks(),
                                 onTower = quickMenu?.let { q -> { q.onPick(com.ajstudio.pomodecklauncher.domain.QuickId.FOCUS) } })
@@ -333,9 +334,14 @@ fun HomeScreen(
                             val secs = if (page == 0 && sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.fit(state.sections, items.size) else null
                             val colsP = if (secs != null) com.ajstudio.pomodecklauncher.domain.Sections.ROW else cols
                             val cellWp = if (secs != null) sectionCellW else hopCell
-                            val stride = com.ajstudio.pomodecklauncher.home.SectionHeaderH + cell + com.ajstudio.pomodecklauncher.home.SectionGap
+                            val hdr = com.ajstudio.pomodecklauncher.home.SectionHeaderH
+                            val gapS = com.ajstudio.pomodecklauncher.home.SectionGap
+                            // A section wraps onto as many rows as its apps need, so each section top depends on the rows above.
+                            fun secTop(k: Int) = com.ajstudio.pomodecklauncher.domain.Sections.topOf(secs.orEmpty(), k, hdr.value, cell.value, gapS.value).dp
                             if (secs != null) {
-                                secs.forEachIndexed { k, s -> SectionHeader(s.name, Modifier.offset(y = top + stride * k)) }
+                                secs.forEachIndexed { k, s -> SectionHeader(s.name, Modifier.offset(y = top + secTop(k))) }
+                                // Taller than the page: page one scrolls under the tower, nothing is hidden or moved.
+                                androidx.compose.foundation.layout.Spacer(Modifier.height(top + com.ajstudio.pomodecklauncher.domain.Sections.height(secs, hdr.value, cell.value, gapS.value).dp + 24.dp).width(1.dp))
                             }
                             val start = Reorder.pageStart(page, caps)
                             val pkgs = items.map { it.component.packageName }
@@ -348,12 +354,13 @@ fun HomeScreen(
                                     val pkg = app.component.packageName
                                     val haunted = pkg in state.haunted
                                     val hop = state.hop?.takeIf { it.pkg == pkg && it.from - start in pkgs.indices && it.to - start in pkgs.indices &&
-                                        (secs == null || (listOf(it.from) + it.peeks + it.to).all { s -> com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secs, s - start) != null }) }
+                                        (secs == null || (listOf(it.from) + it.peeks + it.to).map { s -> com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secs, s - start)?.first }.let { ks -> ks.all { k -> k != null && k == ks.first() } }) }
                                     val running = hop != null
-                                    val place = secs?.let { com.ajstudio.pomodecklauncher.domain.Sections.placeOf(it, i) }
-                                    val slotCol = place?.second ?: (i % cols)
-                                    val slotRow = place?.first ?: (i / cols)
-                                    val target = with(density) { IntOffset((cellWp * slotCol).roundToPx(), (if (place != null) top + stride * slotRow + com.ajstudio.pomodecklauncher.home.SectionHeaderH else top + cell * slotRow).roundToPx()) }
+                                    val place = secs?.let { com.ajstudio.pomodecklauncher.domain.Sections.cellOf(it, i) }
+                                    val slotCol = place?.col ?: (i % cols)
+                                    // In Sections the row is counted over all section rows, so a ghost run inside one section is in cell steps.
+                                    val slotRow = place?.let { com.ajstudio.pomodecklauncher.domain.Sections.rowBase(secs, it.section) + it.row } ?: (i / cols)
+                                    val target = with(density) { IntOffset((cellWp * slotCol).roundToPx(), (if (place != null) top + secTop(place.section) + hdr + cell * place.row else top + cell * slotRow).roundToPx()) }
                                     val at by animateIntOffsetAsState(target, if (still || running) snap() else if (state.hop != null) tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing) else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow), label = "slot")
                                     val nudge = rememberNudge()
                                     // The name fades while the tile glides to a new slot or steps aside, so two names never print over each other.
@@ -371,8 +378,13 @@ fun HomeScreen(
                                             val trip = hop?.let {
                                                 val stops = listOf(it.from) + it.peeks + it.to
                                                 // Page one in Sections: columns and rows come from the sections, one row step is a section step.
-                                                if (secs != null) GhostTrip(it.id, stops.map { s -> com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secs, s - start)!!.let { p -> p.second to p.first } },
-                                                    sectionCellW, stride, it.fresh, it.peeks.size, com.ajstudio.pomodecklauncher.domain.Sections.ROW)
+                                                if (secs != null && place != null) {
+                                                    val base = com.ajstudio.pomodecklauncher.domain.Sections.rowBase(secs, place.section)
+                                                    val rowsK = com.ajstudio.pomodecklauncher.domain.Sections.rowsOf(secs[place.section])
+                                                    // The whole run stays in this section's own rows and columns.
+                                                    GhostTrip(it.id, stops.map { s -> com.ajstudio.pomodecklauncher.domain.Sections.cellOf(secs, s - start)!!.let { c -> c.col to base + c.row } },
+                                                        sectionCellW, cell, it.fresh, it.peeks.size, com.ajstudio.pomodecklauncher.domain.Sections.ROW, base, base + rowsK - 1)
+                                                }
                                                 else GhostTrip(it.id, stops.map { s -> (s - start) % cols to (s - start) / cols }, hopCell, cell, it.fresh, it.peeks.size, cols)
                                             }
                                             HauntedTile(app, avatar = true, original = state.look.icons == IconStyle.ORIGINAL, still = still,

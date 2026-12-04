@@ -26,7 +26,15 @@ class SectionsTest {
     }
 
     @Test fun fitKeepsOneRowAndCoversEveryApp() {
-        assertEquals(listOf(Sec("Daily", 4), Sec("Work", 3)), Sections.fit(listOf(Sec("Daily", 9), Sec("Work", 9)), 7))
+        // A section keeps every app it holds (it wraps onto more rows); later sections get what is left.
+        assertEquals(listOf(Sec("Daily", 7), Sec("Work", 0)), Sections.fit(listOf(Sec("Daily", 9), Sec("Work", 9)), 7))
+        assertEquals(listOf(Sec("Daily", 6), Sec("Work", 3)), Sections.fit(listOf(Sec("Daily", 6), Sec("Work", 3)), 9))
+        // New apps all wait in one Unsorted section, which also grows.
+        assertEquals(listOf(Sec("Daily", 2), Sec("Unsorted", 7)), Sections.fit(listOf(Sec("Daily", 2)), 9))
+        // At the section limit the last section takes the rest, so nothing is dropped.
+        val eight = (1..8).map { Sec("S$it", 1) }
+        assertEquals(12, Sections.fit(eight, 12).sumOf { it.size })
+        assertEquals(5, Sections.fit(eight, 12).last().size)
         assertEquals(listOf(Sec("Daily", 4), Sec("Unsorted", 1)), Sections.fit(listOf(Sec("Daily", 4)), 5))
         assertEquals(listOf(Sec("Mine", 2), Sec("Unsorted", 2)), Sections.fit(listOf(Sec("Mine", 2)), 4))
         assertEquals(8, Sections.fit(emptyList(), 8).sumOf { it.size })
@@ -51,11 +59,52 @@ class SectionsTest {
         assertEquals(apps.drop(6), m.apps.drop(6))
     }
 
-    @Test fun moveIntoAFullSectionSwaps() {
+    @Test fun moveIntoAFullSectionGrowsAndNeverSwaps() {
         val m = Sections.moveToSection(apps, Sections.seed(8), 0, 1)!!
-        assertEquals(listOf(4, 4), m.secs.map { it.size })
-        assertEquals(listOf("b", "c", "d", "h", "e", "f", "g", "a"), m.apps.take(8))
+        assertEquals(listOf(3, 5), m.secs.map { it.size })
+        assertEquals(listOf("b", "c", "d", "e", "f", "g", "h", "a"), m.apps.take(8))
         assertEquals(apps.drop(8), m.apps.drop(8))
+        assertEquals(2, Sections.rowsOf(m.secs[1]))
+        // A sixth and seventh app keep growing it; no app ever leaves Work on its own.
+        val m2 = Sections.moveToSection(m.apps, m.secs, 0, 1)!!
+        val m3 = Sections.moveToSection(m2.apps, m2.secs, 0, 1)!!
+        assertEquals(listOf(1, 7), m3.secs.map { it.size })
+        assertEquals(listOf("e", "f", "g", "h", "a", "b", "c"), m3.apps.subList(1, 8))
+        assertEquals(apps.toSet(), m3.apps.toSet())
+    }
+
+    @Test fun multiRowGeometry() {
+        // Daily 6 (two rows), Work 2 (one row). header 28, cell 108, gap 32.
+        val secs = listOf(Sec("Daily", 6), Sec("Work", 2))
+        assertEquals(0f, Sections.topOf(secs, 0, 28f, 108f, 32f))
+        assertEquals(28f + 216f + 32f, Sections.topOf(secs, 1, 28f, 108f, 32f))
+        assertEquals(276f + 28f + 108f, Sections.height(secs, 28f, 108f, 32f))
+        assertEquals(Sections.Cell(0, 1, 1), Sections.cellOf(secs, 5))
+        assertEquals(Sections.Cell(1, 0, 1), Sections.cellOf(secs, 7))
+        assertEquals(2, Sections.rowBase(secs, 1))
+        // Second row of Daily, second column: index 5.
+        assertEquals(5, Sections.slotAt(secs, 100f, 28f + 108f + 10f, 90f, 28f, 108f, 32f, true))
+        // Empty third cell of Daily's second row.
+        assertNull(Sections.slotAt(secs, 200f, 28f + 108f + 10f, 90f, 28f, 108f, 32f, true))
+        // Work's row.
+        assertEquals(7, Sections.slotAt(secs, 100f, 276f + 28f + 10f, 90f, 28f, 108f, 32f, true))
+        assertEquals(0, Sections.bandAt(secs, 200f, 28f, 108f, 32f))
+        assertNull(Sections.bandAt(secs, 260f, 28f, 108f, 32f))
+        assertEquals(1, Sections.bandAt(secs, 300f, 28f, 108f, 32f))
+        assertEquals(0..5, Sections.rangeOf(secs, 0))
+        assertEquals(6..7, Sections.rangeOf(secs, 1))
+        assertNull(Sections.rangeOf(listOf(Sec("A", 0)), 0))
+    }
+
+    @Test fun hauntRunStaysInItsSection() {
+        val caps = com.ajstudio.pomodecklauncher.home.Reorder.Caps(12, 20)
+        val within = 4..9
+        repeat(200) { seed ->
+            val p = HauntMove.plan(30, 6, caps, kotlin.random.Random(seed), within)!!
+            assertTrue((listOf(p.to) + p.peeks).all { it in within })
+        }
+        // Alone in its section: it has nowhere to go and stays put.
+        assertNull(HauntMove.plan(30, 3, caps, kotlin.random.Random(1), 3..3))
     }
 
     @Test fun movingTheLastAppOutKeepsTheEmptySection() {
@@ -63,8 +112,8 @@ class SectionsTest {
         assertEquals(listOf(Sec("Daily", 4), Sec("Work", 0)), solo.secs)
         assertEquals(apps, solo.apps)
         val full = Sections.moveToSection(apps, listOf(Sec("Daily", 4), Sec("Work", 1)), 4, 0)!!
-        assertEquals(listOf(4, 1), full.secs.map { it.size })
-        assertEquals(listOf("a", "b", "c", "e", "d"), full.apps.take(5))
+        assertEquals(listOf(5, 0), full.secs.map { it.size })
+        assertEquals(apps, full.apps)
     }
 
     @Test fun createTrimsRefusesEmptyAndNeedsRoom() {
