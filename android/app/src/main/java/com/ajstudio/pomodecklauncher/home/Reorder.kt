@@ -8,8 +8,12 @@ import com.ajstudio.pomodecklauncher.data.Layout
  * another page is just a move in that list, so nothing else changes place except by easing aside.
  */
 object Reorder {
-    /** Slots on page 0 and on every later page. */
-    data class Caps(val first: Int, val rest: Int, val rows: Int = 3)
+    /**
+     * Slots on page 0 and on every later page. [lead], when not empty, is the slot count of each of the first pages
+     * (the Sections pages, cut by height); [first] is then their total and later pages hold [rest] each.
+     * [secMax] is the most apps one section may hold (0 when there are no sections).
+     */
+    data class Caps(val first: Int, val rest: Int, val rows: Int = 3, val lead: List<Int> = emptyList(), val secMax: Int = 0)
 
     fun <T> move(list: List<T>, from: Int, to: Int): List<T> {
         if (from !in list.indices) return list
@@ -18,19 +22,41 @@ object Reorder {
         return list.toMutableList().also { it.add(t, it.removeAt(from)) }
     }
 
-    fun <T> pages(list: List<T>, caps: Caps): List<List<T>> {
-        val first = list.take(caps.first)
-        return listOf(first) + list.drop(first.size).chunked(caps.rest.coerceAtLeast(1))
+    /** How many slots [page] has. */
+    fun capOf(page: Int, caps: Caps): Int = when {
+        caps.lead.isEmpty() -> if (page <= 0) caps.first else caps.rest
+        page in caps.lead.indices -> caps.lead[page]
+        else -> caps.rest
     }
 
-    fun pageStart(page: Int, caps: Caps) = if (page <= 0) 0 else caps.first + (page - 1) * caps.rest
+    fun <T> pages(list: List<T>, caps: Caps): List<List<T>> {
+        if (caps.lead.isEmpty()) {
+            val first = list.take(caps.first)
+            return listOf(first) + list.drop(first.size).chunked(caps.rest.coerceAtLeast(1))
+        }
+        val out = ArrayList<List<T>>()
+        var at = 0
+        for (n in caps.lead) { out += list.subList(at.coerceAtMost(list.size), (at + n).coerceAtMost(list.size)); at += n }
+        return out + list.drop(at.coerceAtMost(list.size)).chunked(caps.rest.coerceAtLeast(1))
+    }
 
-    fun pageOf(index: Int, caps: Caps) =
-        if (index < caps.first) 0 else 1 + (index - caps.first) / caps.rest.coerceAtLeast(1)
+    fun pageStart(page: Int, caps: Caps): Int {
+        if (page <= 0) return 0
+        if (caps.lead.isEmpty()) return caps.first + (page - 1) * caps.rest
+        if (page <= caps.lead.size) return caps.lead.take(page).sum()
+        return caps.lead.sum() + (page - caps.lead.size) * caps.rest
+    }
+
+    fun pageOf(index: Int, caps: Caps): Int {
+        if (caps.lead.isEmpty()) return if (index < caps.first) 0 else 1 + (index - caps.first) / caps.rest.coerceAtLeast(1)
+        var start = 0
+        caps.lead.forEachIndexed { p, n -> if (index < start + n) return p; start += n }
+        return caps.lead.size + (index - start).coerceAtLeast(0) / caps.rest.coerceAtLeast(1)
+    }
 
     /** The list index for a drop on [slot] of [page]. Never past the last icon, so no gaps. */
     fun indexFor(page: Int, slot: Int, caps: Caps, size: Int, dragging: Boolean = true): Int {
-        val cap = if (page == 0) caps.first else caps.rest
+        val cap = capOf(page, caps)
         val raw = pageStart(page, caps) + slot.coerceIn(0, (cap - 1).coerceAtLeast(0))
         return raw.coerceIn(0, (if (dragging) size - 1 else size).coerceAtLeast(0))
     }

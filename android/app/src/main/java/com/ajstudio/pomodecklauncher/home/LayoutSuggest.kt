@@ -36,13 +36,14 @@ object LayoutSuggest {
         usageMs: Map<String, Long>, role: (String) -> AppRole,
     ): Suggestion<T>? {
         if (Reorder.pages(grid, caps).size < 2) return null
-        val page1 = grid.take(caps.first)
-        val later = grid.drop(caps.first)
+        val firstCap = Reorder.capOf(0, caps)
+        val page1 = grid.take(firstCap)
+        val later = grid.drop(firstCap)
         val sinksAll = page1.filter { role(pkg(it)) == AppRole.DISTRACTION && (usageMs[pkg(it)] ?: 0) >= SINK_MS }
             .sortedByDescending { usageMs[pkg(it)] ?: 0 }
         val workAll = later.filter { role(pkg(it)) == AppRole.FOCUS && (usageMs[pkg(it)] ?: 0) >= WORK_MS }
             .sortedByDescending { usageMs[pkg(it)] ?: 0 }
-        val free = caps.first - page1.size
+        val free = firstCap - page1.size
 
         var nSink = minOf(MAX_EACH, sinksAll.size)
         var nWork = minOf(MAX_EACH, workAll.size, nSink + free)
@@ -62,8 +63,9 @@ object LayoutSuggest {
     /** Page 1 keeps its order without the sinks, work apps join its end, sinks go to the very end. */
     fun <T> arrange(grid: List<T>, caps: Reorder.Caps, sinks: List<T>, work: List<T>): List<T> {
         val moving = (sinks + work).toSet()
-        val page1 = grid.take(caps.first).filter { it !in moving }
-        val rest = grid.drop(caps.first).filter { it !in moving }
+        val firstCap = Reorder.capOf(0, caps)
+        val page1 = grid.take(firstCap).filter { it !in moving }
+        val rest = grid.drop(firstCap).filter { it !in moving }
         return page1 + work + rest + sinks
     }
 

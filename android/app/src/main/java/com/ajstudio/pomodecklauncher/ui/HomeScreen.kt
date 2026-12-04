@@ -294,8 +294,14 @@ fun HomeScreen(
                 val cell = HomeCell
                 val cols = state.look.columns
                 val clockH = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(state.look.showClock, state.look.showDate, state.look.graveyard).dp
-                val caps = homeCaps(maxHeight, cols, state.look, state.favMode, state.sections.sumOf { it.size })
-                val sectionsMode = com.ajstudio.pomodecklauncher.home.sectionsOn(state.look, state.favMode)
+                // Sections: one ordered list cut into pages by height. No page scrolls; the grid pages follow the section pages.
+                val plan = remember(maxHeight, state.look, state.favMode, state.sections, state.apps.size) {
+                    com.ajstudio.pomodecklauncher.home.homePlan(maxHeight, state.look, state.favMode, state.sections, state.apps.size)
+                }
+                val caps = remember(maxHeight, cols, clockH, plan) {
+                    val base = homeCaps(maxHeight, cols, clockH)
+                    plan?.let { com.ajstudio.pomodecklauncher.home.planCaps(base, it) } ?: base
+                }
                 val hopCell = (maxWidth - 32.dp) / cols
                 val sectionCellW = (maxWidth - 32.dp) / com.ajstudio.pomodecklauncher.domain.Sections.ROW
                 val ghostField = remember { GhostField() }
@@ -324,25 +330,22 @@ fun HomeScreen(
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
                         if (digestPage && digestUi != null && page == total - 1) DigestPage(digestUi, state.all, launch) else
                         if (page >= pages.size) WidgetPage(widgets, page - pages.size, false, still) else
-                        Box(Modifier.fillMaxSize().then(if (page == 0 && sectionsMode) Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier).padding(horizontal = 16.dp)) {
+                        Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                             if (page == 0) Clock(state.look, onHideClock, animate = !still,
                                 marks = quickMenu?.state?.marks ?: com.ajstudio.pomodecklauncher.domain.TowerMarks(),
                                 onTower = quickMenu?.let { q -> { q.onPick(com.ajstudio.pomodecklauncher.domain.QuickId.FOCUS) } })
                             val top = if (page == 0) clockH else 0.dp
                             val items = pages[page]
-                            // Sections: page one is a few short rows with a small name above each. The saved order is untouched.
-                            val secs = if (page == 0 && sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.fit(state.sections, items.size) else null
+                            // Sections: a section page is a few short rows with a small name above each. The saved order is untouched.
+                            // The sections here are this page's own, so every index below is page-local.
+                            val secs = plan?.takeIf { page in it.pages.indices }?.on(page)
                             val colsP = if (secs != null) com.ajstudio.pomodecklauncher.domain.Sections.ROW else cols
                             val cellWp = if (secs != null) sectionCellW else hopCell
                             val hdr = com.ajstudio.pomodecklauncher.home.SectionHeaderH
                             val gapS = com.ajstudio.pomodecklauncher.home.SectionGap
                             // A section wraps onto as many rows as its apps need, so each section top depends on the rows above.
                             fun secTop(k: Int) = com.ajstudio.pomodecklauncher.domain.Sections.topOf(secs.orEmpty(), k, hdr.value, cell.value, gapS.value).dp
-                            if (secs != null) {
-                                secs.forEachIndexed { k, s -> SectionHeader(s.name, Modifier.offset(y = top + secTop(k))) }
-                                // Taller than the page: page one scrolls under the tower, nothing is hidden or moved.
-                                androidx.compose.foundation.layout.Spacer(Modifier.height(top + com.ajstudio.pomodecklauncher.domain.Sections.height(secs, hdr.value, cell.value, gapS.value).dp + 24.dp).width(1.dp))
-                            }
+                            secs?.forEachIndexed { k, s -> SectionHeader(s.name, Modifier.offset(y = top + secTop(k))) }
                             val start = Reorder.pageStart(page, caps)
                             val pkgs = items.map { it.component.packageName }
                             // Haunted hour: every app that is not an essential is a wandering ghost on this page (visual only).

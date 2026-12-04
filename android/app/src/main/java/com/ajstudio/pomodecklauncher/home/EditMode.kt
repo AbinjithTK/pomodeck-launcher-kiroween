@@ -120,17 +120,36 @@ fun homeCaps(maxHeight: Dp, cols: Int, clock: Dp = ClockHeight): Reorder.Caps {
 fun sectionsOn(look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Boolean) =
     look.layout == com.ajstudio.pomodecklauncher.domain.HomeLayout.SECTIONS && favMode
 
-/** Same as [homeCaps], but in Sections page one holds the Deck's number of apps, cut to the sections that fit. */
-fun homeCaps(maxHeight: Dp, cols: Int, look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Boolean, stored: Int = 0): Reorder.Caps {
+/**
+ * Sections mode: the saved sections fitted to the apps and cut into pages by height (page one under the clock,
+ * later pages from the top). Null in Grid mode. The sections hold the Deck's number of apps, or every app they
+ * already hold when that is more; the apps no section holds follow on normal grid pages.
+ */
+fun homePlan(maxHeight: Dp, look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Boolean,
+             stored: List<com.ajstudio.pomodecklauncher.domain.Sec>, appCount: Int): com.ajstudio.pomodecklauncher.domain.Sections.Plan? {
+    if (!sectionsOn(look, favMode)) return null
+    val S = com.ajstudio.pomodecklauncher.domain.Sections
+    val clock = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(look.showClock, look.showDate, look.graveyard).dp
+    val avail = (maxHeight - HomeReserve - clock).value
+    val fit = S.fitting(avail, SectionHeaderH.value, HomeCell.value, SectionGap.value, SectionFooterH.value)
+    val count = minOf(maxOf(S.cap(look.sectionCap, fit), stored.sumOf { it.size }), appCount)
+    val room = com.ajstudio.pomodecklauncher.domain.Sections.Room(avail, (maxHeight - HomeReserve).value, SectionHeaderH.value, HomeCell.value, SectionGap.value, SectionFooterH.value)
+    return S.plan(stored, count, room)
+}
+
+/** Same as [homeCaps], but in Sections the first pages are the section pages, each holding the apps of its sections. */
+fun homeCaps(maxHeight: Dp, cols: Int, look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Boolean,
+             stored: List<com.ajstudio.pomodecklauncher.domain.Sec>, appCount: Int): Reorder.Caps {
     val clock = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(look.showClock, look.showDate, look.graveyard).dp
     val base = homeCaps(maxHeight, cols, clock)
-    if (!sectionsOn(look, favMode)) return base
-    val avail = (maxHeight - HomeReserve - clock).value
-    val fit = com.ajstudio.pomodecklauncher.domain.Sections.fitting(avail, SectionHeaderH.value, HomeCell.value, SectionGap.value, SectionFooterH.value)
-    // Page one holds every app its sections hold (sections grow and page one scrolls), never fewer than the Deck setting.
-    val first = maxOf(com.ajstudio.pomodecklauncher.domain.Sections.cap(look.sectionCap, fit), stored)
-    return base.copy(first = first, rows = com.ajstudio.pomodecklauncher.domain.Sections.MAX_SECTIONS)
+    val plan = homePlan(maxHeight, look, favMode, stored, appCount) ?: return base
+    return planCaps(base, plan)
 }
+
+/** Caps whose first pages are [plan]'s section pages. With no sections it is the plain grid, with the section limit kept. */
+fun planCaps(base: Reorder.Caps, plan: com.ajstudio.pomodecklauncher.domain.Sections.Plan): Reorder.Caps =
+    if (plan.pages.isEmpty()) base.copy(secMax = plan.max)
+    else base.copy(first = plan.secs.sumOf { it.size }, rows = com.ajstudio.pomodecklauncher.domain.Sections.MAX_SECTIONS, lead = plan.lead, secMax = plan.max)
 
 private fun label(id: String) = when (id) { Essential.SEARCH -> "Search"; Essential.ASK -> "Ask Pomo"; else -> "Settings" }
 
@@ -263,12 +282,21 @@ fun EditHome(
     val cols = state.look.columns
     val clockH = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(state.look.showClock, state.look.showDate, state.look.graveyard).dp
     val sectionsMode = sectionsOn(state.look, state.favMode)
-    val stored = state.sections.sumOf { it.size }
-    val caps = remember(pagerRect, cols, state.look, state.favMode, stored) { homeCaps(with(density) { pagerRect.height.toDp() }, cols, state.look, state.favMode, stored) }
+    val boxH = with(density) { pagerRect.height.toDp() }
+    // Sections: saved sizes fitted to the apps in the list as it is being arranged, cut into pages by height.
+    val plan = remember(boxH, state.look, state.favMode, state.sections, grid.size) { homePlan(boxH, state.look, state.favMode, state.sections, grid.size) }
+    val caps = remember(boxH, cols, plan, clockH) { val base = homeCaps(boxH, cols, clockH); plan?.let { planCaps(base, it) } ?: base }
     val pagesNow = Reorder.pages(grid, caps)
-    // Sections on page one: saved sizes fitted to the apps in the list as it is being arranged.
-    val secsNow = if (sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.fit(state.sections, minOf(caps.first, grid.size)) else emptyList()
+    val secsNow = plan?.secs.orEmpty()
     val secsRef by rememberUpdatedState(secsNow)
+    val planRef by rememberUpdatedState(plan)
+    /** The sections on [page], or null when that page is not a section page (Grid mode, or the grid pages after them). */
+    fun pageSecs(page: Int): List<com.ajstudio.pomodecklauncher.domain.Sec>? =
+        planRef?.takeIf { page in it.pages.indices }?.on(page)
+    /** Global index of the first section on [page]. */
+    fun firstSec(page: Int) = planRef?.firstOn(page) ?: 0
+    // After New section: the section count to wait for, then the pager shows the page the new section landed on.
+    var landSec by remember { mutableStateOf<Int?>(null) }
     var renaming by remember { mutableStateOf<Int?>(null) }
     var creating by remember { mutableStateOf(false) }
     // "New section" first asks for the apps that go in it: at least two, then a name. The section and its row appear together.
@@ -278,6 +306,12 @@ fun EditHome(
     var hoverSec by remember { mutableIntStateOf(-1) }
     val pager = rememberPagerState { pagesNow.size + extraPages }
     val appPagesNow by rememberUpdatedState(pagesNow.size)
+    LaunchedEffect(plan, landSec) {
+        val k = landSec ?: return@LaunchedEffect
+        val p = plan?.takeIf { it.secs.size > k }?.pageOfSection(k) ?: return@LaunchedEffect
+        landSec = null
+        if (p >= 0 && p != pager.currentPage) { if (still) pager.scrollToPage(p) else pager.animateScrollToPage(p) }
+    }
     LaunchedEffect(goTo) { if (goTo != null) { val to = appPagesNow + goTo; if (still) pager.scrollToPage(to) else pager.animateScrollToPage(to); onWent() } }
     // Edit mode opens on the page the person was looking at, once the page box is measured.
     LaunchedEffect(pagerRect != Rect.Zero) { if (pagerRect != Rect.Zero && startPage > 0) pager.scrollToPage(startPage.coerceIn(0, (pager.pageCount - 1).coerceAtLeast(0))) }
@@ -299,15 +333,17 @@ fun EditHome(
         if (page >= appPagesNow) return null
         val r = local(pagerRect)
         val hPad = with(density) { 16.dp.toPx() }
-        if (page == 0 && sectionsMode) {
+        val top = if (page == 0) with(density) { clockH.toPx() } else 0f
+        val ps = pageSecs(page)
+        if (ps != null) {
+            // A section page: the slot is counted from the first app of this page's first section.
             val cw = (r.width - 2 * hPad) / com.ajstudio.pomodecklauncher.domain.Sections.ROW
-            val sl = com.ajstudio.pomodecklauncher.domain.Sections.slotAt(secsRef, p.x - r.left - hPad, p.y - r.top - with(density) { clockH.toPx() }, cw,
+            val sl = com.ajstudio.pomodecklauncher.domain.Sections.slotAt(ps, p.x - r.left - hPad, p.y - r.top - top, cw,
                 with(density) { SectionHeaderH.toPx() }, with(density) { HomeCell.toPx() }, with(density) { SectionGap.toPx() }, strict) ?: return null
-            return 0 to sl
+            return page to sl
         }
         val cellW = (r.width - 2 * hPad) / cols
-        val top = if (page == 0) with(density) { clockH.toPx() } else 0f
-        val rows = if (page == 0) capsNow.first / cols else capsNow.rest / cols
+        val rows = Reorder.capOf(page, capsNow) / cols
         val s = Reorder.slotAt(p.x - r.left - hPad, p.y - r.top, cols, cellW, with(density) { HomeCell.toPx() }, top, rows) ?: return null
         return page to s
     }
@@ -318,7 +354,7 @@ fun EditHome(
         if (!local(pagerRect).contains(p)) return null
         val (page, s) = gridSlot(p, strict = true) ?: return null
         val i = Reorder.pageStart(page, capsNow) + s
-        return gridNow.getOrNull(i)?.takeIf { i < Reorder.pageStart(page, capsNow) + (if (page == 0) capsNow.first else capsNow.rest) }?.let { Held.Icon(it, false) }
+        return gridNow.getOrNull(i)?.takeIf { i < Reorder.pageStart(page, capsNow) + Reorder.capOf(page, capsNow) }?.let { Held.Icon(it, false) }
     }
 
     fun moveTo(p: Offset) {
@@ -334,17 +370,27 @@ fun EditHome(
             is Held.Icon -> {
                 hoverDock = dockRects.entries.firstOrNull { local(it.value).contains(p) }?.key ?: -1
                 hoverSec = -1
-                val curSec = if (!h.fromDock && pageNow == 0 && sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secsRef, gridNow.indexOf(h.app))?.first else null
-                if (curSec != null && sectionOps != null && hoverDock < 0 && local(pagerRect).contains(p)) {
+                // Sections: the app's own section (global index), or -1 when it sits on the grid pages after the sections.
+                val curSec = if (!h.fromDock && sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secsRef, gridNow.indexOf(h.app))?.first ?: -1 else null
+                val ps = pageSecs(pageNow)
+                if (curSec != null && ps != null && sectionOps != null && hoverDock < 0 && local(pagerRect).contains(p)) {
                     val r = local(pagerRect)
-                    val k = com.ajstudio.pomodecklauncher.domain.Sections.bandAt(secsRef, p.y - r.top - with(density) { clockH.toPx() },
+                    val top = if (pageNow == 0) with(density) { clockH.toPx() } else 0f
+                    val k = com.ajstudio.pomodecklauncher.domain.Sections.bandAt(ps, p.y - r.top - top,
                         with(density) { SectionHeaderH.toPx() }, with(density) { HomeCell.toPx() }, with(density) { SectionGap.toPx() })
+                        ?.let { firstSec(pageNow) + it }
                     if (k != null && k != curSec) { hoverSec = k; return }
                 }
                 if (!h.fromDock && hoverDock < 0 && local(pagerRect).contains(p)) {
                     val (page, s) = gridSlot(p) ?: return
-                    // Inside Sections an app only changes section by being dropped on one, never by sliding across.
-                    if (curSec != null && com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secsRef, s)?.first.let { it != null && it != curSec }) return
+                    // Inside Sections an app only changes section by being dropped on one, never by sliding across:
+                    // a section app never slides onto the grid pages, and a grid app never slides into a section.
+                    if (curSec != null) {
+                        val tps = pageSecs(page)
+                        val there = tps?.let { com.ajstudio.pomodecklauncher.domain.Sections.placeOf(it, s)?.first }?.let { firstSec(page) + it }
+                        if (curSec >= 0 && there != curSec) return
+                        if (curSec < 0 && tps != null) return
+                    }
                     val cur = gridNow.indexOf(h.app)
                     val target = Reorder.indexFor(page, s, capsNow, gridNow.size)
                     if (cur >= 0 && target != cur) grid = Reorder.move(gridNow, cur, target)
@@ -364,10 +410,11 @@ fun EditHome(
         val s = i - Reorder.pageStart(pageNow, capsNow)
         val r = local(pagerRect)
         val hPad = with(density) { 16.dp.toPx() }
-        if (pageNow == 0 && sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.cellOf(secsRef, s)?.let { c ->
+        val ps = pageSecs(pageNow)
+        if (ps != null) com.ajstudio.pomodecklauncher.domain.Sections.cellOf(ps, s)?.let { c ->
             val cw = (r.width - 2 * hPad) / com.ajstudio.pomodecklauncher.domain.Sections.ROW
-            val secTop = com.ajstudio.pomodecklauncher.domain.Sections.topOf(secsRef, c.section, SectionHeaderH.value, HomeCell.value, SectionGap.value).dp
-            val rowTop = with(density) { (clockH + secTop + SectionHeaderH + HomeCell * c.row).toPx() }
+            val secTop = com.ajstudio.pomodecklauncher.domain.Sections.topOf(ps, c.section, SectionHeaderH.value, HomeCell.value, SectionGap.value).dp
+            val rowTop = with(density) { ((if (pageNow == 0) clockH else 0.dp) + secTop + SectionHeaderH + HomeCell * c.row).toPx() }
             return Offset(r.left + hPad + cw * c.col + cw / 2, r.top + rowTop + drop)
         }
         val cellW = (r.width - 2 * hPad) / cols
@@ -438,7 +485,7 @@ fun EditHome(
         }
     }
 
-    if (creating) com.ajstudio.pomodecklauncher.ui.RenameSectionDialog("", { sectionOps?.create?.invoke(it, picked.toList()); creating = false; picking = false; picked = emptySet() }, { creating = false }, "New section")
+    if (creating) com.ajstudio.pomodecklauncher.ui.RenameSectionDialog("", { landSec = secsNow.size; sectionOps?.create?.invoke(it, picked.toList()); creating = false; picking = false; picked = emptySet() }, { creating = false }, "New section")
     renaming?.let { k -> secsNow.getOrNull(k)?.let { s ->
         com.ajstudio.pomodecklauncher.ui.RenameSectionDialog(s.name, { onRenameSection(k, it); renaming = null }, { renaming = null })
     } }
@@ -487,21 +534,24 @@ fun EditHome(
                     Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                         if (page == 0) Clock(state.look)
                         val top = if (page == 0) clockH else 0.dp
-                        val secs = if (page == 0 && sectionsMode) secsNow else null
+                        // The sections on this page; their indices below are page-local, [g0] turns one into the global index.
+                        val secs = pageSecs(page)
+                        val g0 = firstSec(page)
                         val cellP = if (secs != null) sectionCellW else cellW
                         fun secTop(k: Int) = com.ajstudio.pomodecklauncher.domain.Sections.topOf(secs.orEmpty(), k, SectionHeaderH.value, HomeCell.value, SectionGap.value).dp
                         secs?.forEachIndexed { k, s ->
-                            val hot = hoverSec == k
+                            val g = g0 + k
+                            val hot = hoverSec == g
                             // The section an app is dragged over opens up: a soft green frame and a slight grow.
                             val grow by animateFloatAsState(if (hot) 1.03f else 1f, if (still) snap() else tween(160), label = "secGrow")
                             Box(Modifier.offset(y = top + secTop(k)).fillMaxWidth().height(SectionHeaderH + HomeCell * com.ajstudio.pomodecklauncher.domain.Sections.rowsOf(s)).graphicsLayer { scaleX = grow; scaleY = grow }
                                 .then(if (hot) Modifier.background(Green.copy(alpha = 0.08f), RoundedCornerShape(16.dp)).border(1.5.dp, Green.copy(alpha = 0.7f), RoundedCornerShape(16.dp)) else Modifier)) {
                                 if (s.size == 0) Text("Drop apps here", style = PomoText.Small, color = TextMuted, modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 40.dp))
                             }
-                            com.ajstudio.pomodecklauncher.ui.SectionHeader(s.name, Modifier.offset(y = top + secTop(k)), hot = hot, onClick = { renaming = k },
+                            com.ajstudio.pomodecklauncher.ui.SectionHeader(s.name, Modifier.offset(y = top + secTop(k)), hot = hot, onClick = { renaming = g },
                                 menu = if (sectionOps == null) null else com.ajstudio.pomodecklauncher.ui.SectionMenu(
-                                    rename = { renaming = k }, delete = { sectionOps.delete(k) }, up = { sectionOps.move(k, -1) }, down = { sectionOps.move(k, 1) },
-                                    canUp = k > 0, canDown = k < secs.lastIndex))
+                                    rename = { renaming = g }, delete = { sectionOps.delete(g) }, up = { sectionOps.move(g, -1) }, down = { sectionOps.move(g, 1) },
+                                    canUp = g > 0, canDown = g < secsNow.lastIndex))
                         }
                         items.forEachIndexed { i, app ->
                             androidx.compose.runtime.key(app.key) {

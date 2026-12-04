@@ -15,7 +15,7 @@ object HauntMove {
     const val MIN_GAP_MS = 2L * 60 * 60 * 1000
     private const val DAY = 24L * 60 * 60 * 1000
 
-    private fun cap(page: Int, caps: Reorder.Caps) = if (page == 0) caps.first else caps.rest
+    private fun cap(page: Int, caps: Reorder.Caps) = Reorder.capOf(page, caps)
 
     /**
      * [from] to [to] are grid indexes on one page; the app ends at index [to] after the others shift.

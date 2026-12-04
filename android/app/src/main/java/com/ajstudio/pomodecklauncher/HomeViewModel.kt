@@ -1020,9 +1020,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         if (!com.ajstudio.pomodecklauncher.home.sectionsOn(s.look, s.favMode)) return emptyList()
         val first = caps?.first ?: com.ajstudio.pomodecklauncher.domain.Sections.clampCap(s.look.sectionCap)
-        // Sections grow, so page one holds at least what they already hold.
-        return com.ajstudio.pomodecklauncher.domain.Sections.fit(s.sections, minOf(maxOf(first, s.sections.sumOf { it.size }), s.apps.size))
+        // Sections grow, so they hold at least what they already hold. No section is taller than a page (see secMax).
+        return com.ajstudio.pomodecklauncher.domain.Sections.fit(s.sections, minOf(maxOf(first, s.sections.sumOf { it.size }), s.apps.size), secMax())
     }
+
+    /** The most apps one section holds: what fits on a page without the clock. No limit before the first measure. */
+    private fun secMax() = caps?.secMax?.takeIf { it > 0 } ?: Int.MAX_VALUE
+
+    private fun fullLine(k: String) = "$k is full. A section holds ${secMax()} apps, as many as fit on a page."
 
     private fun sectionIndexOf(pkg: String): Int {
         val i = _state.value.apps.indexOfFirst { it.component.packageName == pkg }
@@ -1073,7 +1078,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val secs = sectionsNow()
         if (secs.isEmpty()) return "Sections are not showing on home."
         if (name.isBlank()) return "A section needs a name."
-        val r = S.createWith(s.apps, secs, name, s.apps.filter { it.component.packageName in pkgs }) ?: return "There is no room for another section."
+        // More picks than fit on a page: the first ones in home order go in, the rest stay where they are.
+        val r = S.createWith(s.apps, secs, name, s.apps.filter { it.component.packageName in pkgs }, secMax()) ?: return "There is no room for another section."
         applySections(r.apps.takeIf { it != s.apps }, r.secs, "Undo new section")
         return null
     }
@@ -1081,7 +1087,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** Delete section [index]. Its apps stay on home, in an Unsorted row. Nothing is uninstalled. */
     fun deleteSection(index: Int): String? {
         val s = _state.value
-        val r = com.ajstudio.pomodecklauncher.domain.Sections.delete(s.apps, sectionsNow(), index) ?: return "I can't find that section."
+        val r = com.ajstudio.pomodecklauncher.domain.Sections.delete(s.apps, sectionsNow(), index, secMax()) ?: return "I can't find that section."
         applySections(r.apps, r.secs, "Undo delete section", "Section deleted. Its apps are in ${com.ajstudio.pomodecklauncher.domain.Sections.UNSORTED}.")
         return null
     }
@@ -1105,7 +1111,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val i = s.apps.indexOfFirst { it.component.packageName == pkg }
         if (i < 0) return "That app is not on the first page."
         if (to !in secs.indices) return "I can't find that section."
-        val r = com.ajstudio.pomodecklauncher.domain.Sections.moveToSection(s.apps, secs, i, to) ?: return "That app is already there, or is not on the first page."
+        if (secs[to].size >= secMax() && com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secs, i)?.first != to) return fullLine(secs[to].name)
+        // An app in a section changes section; one from the grid pages after the sections joins the section.
+        val r = com.ajstudio.pomodecklauncher.domain.Sections.moveToSection(s.apps, secs, i, to, secMax())
+            ?: com.ajstudio.pomodecklauncher.domain.Sections.adopt(s.apps, secs, i, to, secMax())
+            ?: return "That app is already there."
         applySections(r.apps, r.secs, "Undo move to ${secs[to].name}")
         return null
     }
@@ -1131,7 +1141,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         val secs = sectionsNow()
         val i = s.apps.indexOfFirst { it.component.packageName == pkg }
-        val r = com.ajstudio.pomodecklauncher.domain.Sections.moveToSection(s.apps, secs, i, to) ?: return
+        if (to in secs.indices && secs[to].size >= secMax()) { sectionTell(fullLine(secs[to].name)); return }
+        val r = com.ajstudio.pomodecklauncher.domain.Sections.moveToSection(s.apps, secs, i, to, secMax())
+            ?: com.ajstudio.pomodecklauncher.domain.Sections.adopt(s.apps, secs, i, to, secMax()) ?: return
         applySections(r.apps, r.secs, "Undo move to ${secs[to].name}")
         say("Moved. To put it back, press Undo.", Kind.REACTION, listOf(SayButton("Undo", SayAction.UndoLayout)), mood = Mood.HAPPY, ttlMs = UNDO_LINE_MS)
     }
@@ -1161,7 +1173,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun setCaps(c: com.ajstudio.pomodecklauncher.home.Reorder.Caps) {
         caps = c
         // Kept so the background roam of haunted apps cuts pages the same way the screen does.
-        viewModelScope.launch(Dispatchers.IO) { store.setMeta(com.ajstudio.pomodecklauncher.data.HauntRoam.KEY_CAPS, "${c.first},${c.rest}") }
+        viewModelScope.launch(Dispatchers.IO) { store.setMeta(com.ajstudio.pomodecklauncher.data.HauntRoam.KEY_CAPS, com.ajstudio.pomodecklauncher.data.HauntRoam.encodeCaps(c)) }
         // The favourites seed needs the final page size. The screen reports it a few times while it settles,
         // so wait until it has been the same for a moment, then seed once.
         if (seedReady) return
