@@ -79,6 +79,15 @@ class MainActivity : ComponentActivity() {
             var settingsOpens by remember { mutableStateOf(0) }
             var chatOpen by remember { mutableStateOf(false) }
             var settingsStart by remember { mutableStateOf<Pair<String, String?>?>(null) }
+            // Debug builds only (see takeHauntDebug): open Settings at its top list or at Haunted hour.
+            val dbgSettings by debugSettings.collectAsStateWithLifecycle()
+            androidx.compose.runtime.LaunchedEffect(dbgSettings) {
+                val d = dbgSettings ?: return@LaunchedEffect
+                debugSettings.value = null
+                vm.refreshDeck()
+                settingsStart = if (d == "haunted") "HOME" to "haunted_hour" else null
+                settingsOpens++; deckOpen = true
+            }
             var insightOpen by remember { mutableStateOf(false) }
             var pause by remember { mutableStateOf<Pair<com.ajstudio.pomodecklauncher.data.AppEntry, com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Pause>?>(null) }
             var focusOpen by remember { mutableStateOf(false) }
@@ -260,9 +269,13 @@ class MainActivity : ComponentActivity() {
         obVm.debugStep(n)
     }
 
+    /** Debug builds only: --es settingsAt top|haunted opens Settings there. */
+    private val debugSettings = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
     /** Debug builds only: am start ... --ez hauntNow true forces haunted hour; false ends it. */
     private fun takeHauntDebug(intent: android.content.Intent?) {
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        intent?.getStringExtra("settingsAt")?.let { debugSettings.value = it; intent.removeExtra("settingsAt") }
         if (intent?.hasExtra("hauntNow") != true) return
         val on = intent.getBooleanExtra("hauntNow", false); intent.removeExtra("hauntNow")
         vm.debugHauntNow(on)

@@ -48,7 +48,7 @@ import kotlinx.coroutines.withContext
 
 /** One plain line under each section on the top Settings list. Says what is inside, not its state. */
 internal fun sectionLine(s: SettingsSection) = when (s) {
-    SettingsSection.HOME -> "Layout, icons, hidden apps"
+    SettingsSection.HOME -> "Layout, icons, graveyard theme, hidden apps"
     SettingsSection.POMO -> "Name, read aloud, nudges"
     SettingsSection.FOCUS -> "Goals, time limits, notifications"
     SettingsSection.WIDGETS -> "Services your widgets read from"
@@ -67,8 +67,13 @@ fun SettingsScreen(vm: HomeViewModel, limits: LimitsViewModel, digest: com.ajstu
     var section by rememberSaveable { mutableStateOf<String?>(start?.first) }
     var sub by rememberSaveable { mutableStateOf<String?>(start?.second) }
     val current = section?.let { SettingsSection.valueOf(it) }
+    // Haunted hour opened straight from the top list: Back returns to the top list.
+    var fromTop by rememberSaveable { mutableStateOf(start?.second == "haunted_hour") }
     LaunchedEffect(section, sub) { vm.refreshDeck() }
-    fun up() { if (sub != null) sub = null else if (section != null) section = null else onClose() }
+    fun up() {
+        if (fromTop && sub == "haunted_hour") { fromTop = false; sub = null; section = null }
+        else if (sub != null) sub = null else if (section != null) section = null else onClose()
+    }
     BackHandler { up() }
 
     val ctx = LocalContext.current.applicationContext
@@ -87,15 +92,18 @@ fun SettingsScreen(vm: HomeViewModel, limits: LimitsViewModel, digest: com.ajstu
 
     Box(Modifier.fillMaxSize().grainBackground()) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Box(Modifier.padding(start = 12.dp, top = 8.dp).heightIn(min = Tokens.MinTouch).clickable(role = Role.Button) { up() }
-                .padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                Text(if (current != null) "Back" else "Close", style = PomoText.Body, color = TextMuted)
+            Row(Modifier.padding(start = 8.dp, top = 8.dp).heightIn(min = Tokens.MinTouch).clickable(role = Role.Button) { up() }
+                .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                BackChevron()
+                Spacer(Modifier.width(8.dp))
+                Text(if (current != null) "Back" else "Close", style = PomoText.Body, color = TextMain)
             }
             Text(title, style = PomoText.Title, color = TextMain,
                 modifier = Modifier.padding(start = Tokens.Space.S5, end = Tokens.Space.S5, top = Tokens.Space.S2, bottom = Tokens.Space.S5))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
-                    current == null -> SectionList { section = it.name }
+                    current == null -> SectionList(state, onHaunted = { fromTop = true; section = SettingsSection.HOME.name; sub = "haunted_hour" }) { section = it.name }
+                    sub == "haunted_hour" -> HauntedHourPage(vm)
                     sub == "hidden" -> HiddenPage(hidden, vm)
                     sub == "side" -> SidePage(state.look, deck, vm)
                     sub == "helpers" -> NudgesPage(deck, state.all, vm)
@@ -109,7 +117,7 @@ fun SettingsScreen(vm: HomeViewModel, limits: LimitsViewModel, digest: com.ajstu
                     sub == "on_phone" -> LinesPage(PrivacyCopy.onPhone, Green)
                     sub == "cloud_text" -> LinesPage(PrivacyCopy.cloudLines, CloudBlue, PrivacyCopy.CLOUD_NEVER)
                     sub == "more" -> when (current) {
-                        SettingsSection.HOME -> HomeMorePage(state.look, vm)
+                        SettingsSection.HOME -> HomeMorePage(state.look, vm, open)
                         SettingsSection.POMO -> PomoMorePage(deck, open)
                         SettingsSection.WIDGETS -> WidgetsMorePage()
                         else -> PrivacyMorePage(deck, vm)
@@ -132,27 +140,42 @@ private fun subTitle(sub: String) = when (sub) {
     "side" -> SettingsMap.byId("pomo_side").label
     "helpers" -> SettingsMap.byId("helpers").label
     "haunt" -> SettingsMap.byId("haunt_status").label
+    "haunted_hour" -> SettingsMap.byId("haunted_hour").label
     "hidden", "memory", "tasks", "limits", "version", "notif", "widget_privacy", "on_phone", "cloud_text" -> SettingsMap.byId(sub).label
     else -> "Settings"
 }
 
+/** Settings' top list: one card, a row per section with its glyph, what is inside, and a chevron. Haunted hour has its own row. */
 @Composable
-private fun SectionList(onOpen: (SettingsSection) -> Unit) {
+private fun SectionList(state: com.ajstudio.pomodecklauncher.HomeState, onHaunted: () -> Unit, onOpen: (SettingsSection) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.Space.S4)) {
-        SettingsSection.entries.forEach { s ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 80.dp).clickable(role = Role.Button) { onOpen(s) }
-                .padding(horizontal = Tokens.Space.S2, vertical = Tokens.Space.S4),
-                verticalAlignment = Alignment.CenterVertically) {
-                SectionGlyph(s)
-                Spacer(Modifier.width(Tokens.Space.S4))
-                Column(Modifier.weight(1f).padding(end = Tokens.Space.S3)) {
-                    Text(s.title, style = PomoText.BodyStrong, color = TextMain)
-                    Text(sectionLine(s), style = PomoText.Small, color = TextMuted, modifier = Modifier.padding(top = Tokens.Space.S1))
+        Card {
+            SettingsSection.entries.forEachIndexed { i, s ->
+                if (i > 0) Rule()
+                MenuRow(s.title, sectionLine(s), { SectionGlyph(s) }) { onOpen(s) }
+                // Haunted hour sits right after Home, with its state.
+                if (s == SettingsSection.HOME) {
+                    Rule()
+                    MenuRow(SettingsMap.byId("haunted_hour").label, "Ghost apps at night. " + hauntedStatus(state.hh), { MoonGlyph() }, onHaunted)
                 }
-                Chevron()
             }
         }
         Spacer(Modifier.height(48.dp))
+    }
+}
+
+@Composable
+private fun MenuRow(title: String, line: String, glyph: @Composable () -> Unit, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button, onClick = onClick)
+        .padding(vertical = Tokens.Space.S3),
+        verticalAlignment = Alignment.CenterVertically) {
+        glyph()
+        Spacer(Modifier.width(Tokens.Space.S4))
+        Column(Modifier.weight(1f).padding(end = Tokens.Space.S3)) {
+            Text(title, style = PomoText.BodyStrong, color = TextMain)
+            Text(line, style = PomoText.Small, color = TextMuted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = Tokens.Space.S1))
+        }
+        Chevron()
     }
 }
 

@@ -89,6 +89,66 @@ object HauntedHour {
     /** After a cool down the build up takes about a minute instead of 20. */
     const val RESUME_RAMP_MS = 60_000L
 
+    // ---- 24 h dial: drag maths (pure). Minutes of the day, 0 at the top, clockwise. ----
+
+    /** Which part of the dial a drag moves. */
+    enum class Grab { START, END, BODY }
+
+    /** Minute of the day at a dial angle in degrees (0 at the top, clockwise), snapped to 15 minutes. */
+    fun minuteAtAngle(deg: Float): Int { val d = ((deg % 360f) + 360f) % 360f; return clampStart(Math.round(d / 360f * 1440f / STEP) * STEP) }
+    fun angleOf(minute: Int): Float = (((minute % 1440) + 1440) % 1440) / 1440f * 360f
+
+    /** Shortest signed distance in minutes from [a] to [b] around the day (-720..720). */
+    fun wrapDelta(a: Int, b: Int): Int { var d = (b - a) % 1440; if (d > 720) d -= 1440; if (d < -720) d += 1440; return d }
+
+    /** The end handle sits at start + length. */
+    fun endMinute(s: HauntedSettings) = ((s.startMinute + s.lengthMinutes) % 1440)
+
+    data class DragResult(val settings: HauntedSettings, val hitLimit: Boolean)
+
+    /**
+     * Applies a drag to [s]. [grabbedAt] is the minute under the finger when the drag began on the original [s0], [now] is the
+     * minute under it now. BODY moves the whole window. START and END change the length, which stops at 7 h (and 12 h):
+     * [hitLimit] is true when the finger asked for more than the rule allows, for the resist tick and the hint.
+     */
+    fun drag(s0: HauntedSettings, grab: Grab, grabbedAt: Int, now: Int): DragResult {
+        val d = wrapDelta(grabbedAt, now)
+        val snap = { m: Int -> Math.round(m / STEP.toFloat()) * STEP }
+        return when (grab) {
+            Grab.BODY -> DragResult(s0.copy(startMinute = clampStart(s0.startMinute + snap(d))), false)
+            Grab.END -> {
+                val want = s0.lengthMinutes + snap(d)
+                val len = clampLength(want)
+                DragResult(s0.copy(lengthMinutes = len), want != len)
+            }
+            Grab.START -> {
+                val want = s0.lengthMinutes - snap(d)
+                val len = clampLength(want)
+                val end = s0.startMinute + s0.lengthMinutes
+                DragResult(s0.copy(startMinute = clampStart(end - len), lengthMinutes = len), want != len)
+            }
+        }
+    }
+
+    /** One accessibility step of 15 minutes on a handle. */
+    fun nudge(s: HauntedSettings, grab: Grab, up: Boolean): DragResult {
+        val step = if (up) STEP else -STEP
+        val start = s.startMinute
+        return when (grab) {
+            Grab.BODY -> drag(s, grab, start, start + step)
+            Grab.START -> drag(s, grab, start, start + step)
+            Grab.END -> drag(s, grab, endMinute(s), endMinute(s) + step)
+        }
+    }
+
+    /** Is [minute] inside the window? */
+    fun covers(s: HauntedSettings, minute: Int): Boolean { val off = ((minute - s.startMinute) % 1440 + 1440) % 1440; return off < s.lengthMinutes }
+
+    /** "22:00 to 05:00 · 7 h" */
+    fun rangeText(s: HauntedSettings) = "${startText(s)} to ${endsAtText(s)} \u00B7 ${lengthText(s.lengthMinutes)}"
+    const val MIN_HINT = "7 hours at least"
+    const val MAX_HINT = "12 hours at most"
+
     /** Calm: a cool down is running. */
     fun calm(coolUntil: Long, nowMs: Long) = coolUntil > nowMs
     fun startCool(nowMs: Long) = nowMs + COOL_MS

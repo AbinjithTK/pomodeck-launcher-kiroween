@@ -29,6 +29,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -122,7 +123,7 @@ internal fun moreNames(s: com.ajstudio.pomodecklauncher.domain.SettingsSection) 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HomeMorePage(look: LookPrefs, vm: HomeViewModel) {
+internal fun HomeMorePage(look: LookPrefs, vm: HomeViewModel, open: (String) -> Unit = {}) {
     Page {
         Card {
             SettingRow("show_clock") { Toggle(look.showClock, SettingsMap.byId("show_clock").label) { vm.setLook(look.copy(showClock = it)) } }
@@ -131,7 +132,7 @@ internal fun HomeMorePage(look: LookPrefs, vm: HomeViewModel) {
             Rule()
             SettingRow("graveyard_theme") { Toggle(look.graveyard, SettingsMap.byId("graveyard_theme").label) { vm.setLook(look.copy(graveyard = it)) } }
             Rule()
-            HauntedHourRows(vm)
+            NavRow("haunted_hour", status = hauntedStatus(vm.state.collectAsStateWithLifecycle().value.hh)) { open("haunted_hour") }
             Rule()
             SettingRow("backup", below = {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -146,36 +147,25 @@ internal fun HomeMorePage(look: LookPrefs, vm: HomeViewModel) {
     }
 }
 
-/** Haunted hour: a switch, when it starts (any time, 15 minute steps) and how long it lasts (7 to 12 hours). */
+/** The Haunted hour row's state line: "On, 22:00 to 05:00" or "Off". */
+internal fun hauntedStatus(hh: com.ajstudio.pomodecklauncher.domain.HauntedSettings) =
+    if (hh.enabled) "On, ${com.ajstudio.pomodecklauncher.domain.HauntedHour.startText(hh)} to ${com.ajstudio.pomodecklauncher.domain.HauntedHour.endsAtText(hh)}" else "Off"
+
+/** Haunted hour: a switch and the 24 hour dial (drag the band to move it, drag an end to change the length). */
 @Composable
-private fun HauntedHourRows(vm: HomeViewModel) {
+internal fun HauntedHourPage(vm: HomeViewModel) {
     val hh = vm.state.collectAsStateWithLifecycle().value.hh
-    val context = androidx.compose.ui.platform.LocalContext.current
-    SettingRow("haunted_hour") { Toggle(hh.enabled, SettingsMap.byId("haunted_hour").label) { vm.setHauntedHour(hh.copy(enabled = it)) } }
-    if (!hh.enabled) return
-    val hr = com.ajstudio.pomodecklauncher.domain.HauntedHour
-    Rule()
-    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-        Body("Starts at ${hr.startText(hh)}")
-        Small("Pick any time. It snaps to 15 minutes.")
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("Pick a time", primary = false) {
-                android.app.TimePickerDialog(context, { _, h, m -> vm.setHauntedHour(hh.copy(startMinute = h * 60 + m)) }, hh.startMinute / 60, hh.startMinute % 60, true).show()
-            }
-            Chip("15 min earlier", false) { vm.setHauntedHour(hh.copy(startMinute = hh.startMinute - 15)) }
-            Chip("15 min later", false) { vm.setHauntedHour(hh.copy(startMinute = hh.startMinute + 15)) }
+    val still = com.ajstudio.pomodecklauncher.ui.reducedMotion()
+    val now = androidx.compose.runtime.remember { java.time.LocalTime.now().let { it.hour * 60 + it.minute } }
+    Page {
+        Card {
+            SettingRow("haunted_hour") { Toggle(hh.enabled, SettingsMap.byId("haunted_hour").label) { vm.setHauntedHour(hh.copy(enabled = it)) } }
         }
-    }
-    Rule()
-    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-        Body("Length ${hr.lengthText(hh.lengthMinutes)}")
-        Small("Ends ${hr.endsAtText(hh)}. 7 hours is the shortest, 12 the longest.")
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("Shorter", false) { vm.setHauntedHour(hh.copy(lengthMinutes = hh.lengthMinutes - 30)) }
-            Chip("Longer", false) { vm.setHauntedHour(hh.copy(lengthMinutes = hh.lengthMinutes + 30)) }
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.fillMaxWidth().alpha(if (hh.enabled) 1f else 0.55f), contentAlignment = Alignment.Center) {
+            HauntedDial(hh, still, { vm.setHauntedHour(it) }, now, Modifier.fillMaxWidth())
         }
+        Spacer(Modifier.height(24.dp))
     }
 }
 

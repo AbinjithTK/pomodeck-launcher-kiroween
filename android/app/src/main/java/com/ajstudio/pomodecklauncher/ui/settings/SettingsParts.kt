@@ -211,6 +211,27 @@ internal fun SectionGlyph(section: SettingsSection) {
     }
 }
 
+/** Haunted hour's glyph: a crescent moon, same tile and stroke as [SectionGlyph]. */
+@Composable
+internal fun MoonGlyph() {
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Surface2), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(22.dp)) {
+            val w = size.width
+            val a = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(w * 0.08f, w * 0.08f), Size(w * 0.84f, w * 0.84f))) }
+            val b = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(w * 0.34f, -w * 0.06f), Size(w * 0.8f, w * 0.8f))) }
+            drawPath(androidx.compose.ui.graphics.Path.combine(androidx.compose.ui.graphics.PathOperation.Difference, a, b), Green, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        }
+    }
+}
+
+/** A back chevron, two strokes, pointing left. */
+@Composable
+internal fun BackChevron() = Canvas(Modifier.size(width = 10.dp, height = 16.dp)) {
+    val w = 2.dp.toPx()
+    drawLine(TextMain, Offset(size.width - 1.dp.toPx(), 1.dp.toPx()), Offset(1.dp.toPx(), size.height / 2), strokeWidth = w, cap = StrokeCap.Round)
+    drawLine(TextMain, Offset(1.dp.toPx(), size.height / 2), Offset(size.width - 1.dp.toPx(), size.height - 1.dp.toPx()), strokeWidth = w, cap = StrokeCap.Round)
+}
+
 /** The name Pomo answers to. Saved when the keyboard's Done is pressed. Stays on this phone. */
 @Composable
 internal fun PomoNameField(vm: HomeViewModel) {
