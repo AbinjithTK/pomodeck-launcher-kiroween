@@ -101,7 +101,7 @@ val HomeCell = 108.dp
 /** Sections layout: the small name above a row, the clear gap between sections, and the room kept for All apps. */
 val SectionHeaderH = 40.dp
 val SectionGap = 36.dp
-val SectionFooterH = 48.dp
+val SectionFooterH = 8.dp
 /** Space kept free under the last row: page dots in normal mode, Undo and Done in edit mode. */
 val HomeReserve = 56.dp
 /** One dock place: the plate and its name. Normal and edit mode use the same size, so nothing moves. */
