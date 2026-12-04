@@ -276,6 +276,7 @@ class MainActivity : ComponentActivity() {
     private fun takeHauntDebug(intent: android.content.Intent?) {
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         intent?.getStringExtra("settingsAt")?.let { debugSettings.value = it; intent.removeExtra("settingsAt") }
+        if (intent?.getBooleanExtra("allApps", false) == true) { intent.removeExtra("allApps"); com.ajstudio.pomodecklauncher.ui.HomeDebug.openAll.value = true }
         if (intent?.hasExtra("hauntNow") != true) return
         val on = intent.getBooleanExtra("hauntNow", false); intent.removeExtra("hauntNow")
         vm.debugHauntNow(on)

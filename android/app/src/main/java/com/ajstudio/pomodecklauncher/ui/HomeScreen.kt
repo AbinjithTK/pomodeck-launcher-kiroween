@@ -192,6 +192,8 @@ fun HomeScreen(
     androidx.compose.runtime.LaunchedEffect(state.editing) { if (state.editing) widgets.editOpened() else { widgets.cancel(); widgets.coachDone() } }
     // Apps whose ghost has just been given a spot: they run there once.
     var searching by remember { mutableStateOf(false) }
+    // Debug builds only (--ez allApps true): open All apps without a swipe.
+    androidx.compose.runtime.LaunchedEffect(Unit) { HomeDebug.openAll.collect { if (it) { searching = true; HomeDebug.openAll.value = false } } }
     // The first time a headstone is tapped, a small tip says it is only a sign of rest. Once, ever.
     var graveTip by remember { mutableStateOf(false) }
     var userPage by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -442,6 +444,9 @@ fun HomeScreen(
         )
     }
 }
+
+/** Debug-only hooks set from MainActivity's debug extras. */
+object HomeDebug { val openAll = kotlinx.coroutines.flow.MutableStateFlow(false) }
 
 /** Whether a finger is down on the home screen, and which app (and whether from the dock) its long-press picked. */
 private class HoldTrack {
