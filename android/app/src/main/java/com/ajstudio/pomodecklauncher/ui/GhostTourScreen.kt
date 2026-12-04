@@ -128,13 +128,11 @@ fun GhostTourScreen(vm: GhostTourViewModel) {
         val realGrave = onScreen(measured(CoachId.GRAVE))
         val exW = with(d) { 150.dp.toPx() }; val exH = with(d) { 150.dp.toPx() }
         val example = Rect(rootW / 2 - exW / 2, rootH * 0.30f, rootW / 2 + exW / 2, rootH * 0.30f + exH)
-        val spot = with(d) { 84.dp.toPx() }
         val target: Rect? = when (step) {
             TourStep.TOWER -> onScreen(measured(CoachId.TOWER))
             TourStep.GRAVE -> realGrave ?: example
             TourStep.ASK -> clamped(measured(CoachId.ASK)) ?: clamped(measured(CoachId.POMO))
             TourStep.HOLD -> clamped(measured(CoachId.POMO))
-            TourStep.EDIT -> Rect(rootW / 2 - spot, rootH * 0.50f - spot, rootW / 2 + spot, rootH * 0.50f + spot)
             else -> null
         }?.let { Rect(it.left - pad, it.top - pad, it.right + pad, it.bottom + pad) }
 
@@ -343,7 +341,8 @@ private fun HoldTry(target: Rect, still: Boolean, view: android.view.View, done:
 private fun ExampleGrave(r: Rect, d: androidx.compose.ui.unit.Density) {
     Column(
         Modifier.offset { androidx.compose.ui.unit.IntOffset(r.left.roundToInt(), r.top.roundToInt()) }
-            .size(with(d) { r.width.toDp() }, with(d) { r.height.toDp() }).padding(8.dp)
+            .size(with(d) { r.width.toDp() }, with(d) { r.height.toDp() })
+            .background(Bg, RoundedCornerShape(24.dp)).padding(8.dp)
             .clearAndSetSemantics { contentDescription = TourCopy.GRAVE_EXAMPLE },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {

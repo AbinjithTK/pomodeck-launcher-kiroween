@@ -239,6 +239,7 @@ class MainActivity : ComponentActivity() {
         takeChatRoute(intent)
         takeDeckRoute(intent)
         takeFocusRoute(intent)
+        takeTourDebug(intent)
     }
 
     /** "Another round" on the focus done notification opens the focus sheet. */
@@ -247,6 +248,14 @@ class MainActivity : ComponentActivity() {
         intent.action = android.content.Intent.ACTION_MAIN
         getSystemService(android.app.NotificationManager::class.java)?.cancel(7303)
         vm.onOpenFocus?.invoke()
+    }
+
+    /** Debug builds only. */
+    private fun takeTourDebug(intent: android.content.Intent?) {
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        if (intent?.hasExtra("tourStep") != true) return
+        val n = intent.getIntExtra("tourStep", -1); intent.removeExtra("tourStep")
+        obVm.debugStep(n)
     }
 
     private fun takeDeckRoute(intent: android.content.Intent?) {

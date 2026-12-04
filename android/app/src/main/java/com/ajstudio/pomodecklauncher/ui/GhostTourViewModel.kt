@@ -73,6 +73,13 @@ class GhostTourViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Debug builds only: open the tour at step [n] (adb am start --ei tourStep N), for checking screens on a phone that blocks taps. */
+    fun debugStep(n: Int) {
+        val all = TourStep.values().getOrNull(n) ?: return
+        val steps = GhostTour.steps(perms())
+        _ui.value = TourUi(decided = true, visible = true, steps = steps, step = GhostTour.settle(all, steps), stepAt = now())
+    }
+
     private fun go(to: TourStep) {
         val s = _ui.value
         if (to == s.step) return
