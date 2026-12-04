@@ -45,7 +45,8 @@ object Tower {
     fun line(m: TowerMarks, now: Long, zone: ZoneId, showDate: Boolean = true): String? {
         fun at(t: Long) = hm.format(Instant.ofEpochMilli(t).atZone(zone))
         if (focusRunning(m, now)) return "Focus ends " + at(m.focusUntil)
-        timersLeft(m, now).firstOrNull()?.let { return "Timer " + minutesLeft(it - now) }
+        // Only a timer ending within the hour; a wait for tomorrow is not a timer to show under the time.
+        timersLeft(m, now).firstOrNull { it - now <= 3_600_000L }?.let { return "Timer " + minutesLeft(it - now) }
         if (alarmSoon(m, now)) return "Alarm " + at(m.alarmAt)
         return if (showDate) day.format(Instant.ofEpochMilli(now).atZone(zone)) else null
     }

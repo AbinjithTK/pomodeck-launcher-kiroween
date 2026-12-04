@@ -184,6 +184,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var insight: Insight? = null
     /** Set while the "haunt it?" offer from a long-press is showing, so accept and dismiss can be learned. */
     private var hauntOffer = false
+    init {
+        // A build briefly let a long press on the clock tower hide the clock by accident. Bring it back once.
+        if (store.meta("tower.clock_back") != "1") {
+            store.setMeta("look.clock", "1")
+            store.setMeta("tower.clock_back", "1")
+        }
+    }
     private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted(), look = LookPrefs.from(store::meta), sections = com.ajstudio.pomodecklauncher.domain.Sections.decode(store.meta(com.ajstudio.pomodecklauncher.domain.Sections.KEY)), hidden = layouts.hidden(), launches = com.ajstudio.pomodecklauncher.domain.LaunchCounts.decode(store.meta(com.ajstudio.pomodecklauncher.domain.LaunchCounts.KEY))))
 
     /** What Pomo remembers that may go in a prompt which can reach the cloud: goal text only. */
