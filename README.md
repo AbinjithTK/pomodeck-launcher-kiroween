@@ -17,11 +17,19 @@ Built for Kiroween 2026, Costume Contest category.
 - **Pomo bubble.** Keeps the talk until you tap New. The + button adds a photo, a PDF or a text file, or a screenshot you can draw on before you send it.
 - **Hybrid AI.** Firebase AI Logic tries the on-device model first and falls back to the cloud agent, which can use phone tools (open apps, set timers, add notes). The chip shows where each answer really came from.
 
+- **Haunted hour.** Opt-in. At night (22:00 to 05:00 by default) your apps turn into ghosts that wander, swell toward you, drift off the edge and come back, leaving soft green trails through fog and film grain. Catch a ghost to open its app, long-press for Open now, or search. A small moon chip shows how much of the night is left; tap it for Not tonight. Pick the window on a 24 hour dial; it can never be shorter than 7 hours. Cool down 5 min from Pomo's menu.
+- **Break 5 min in focus.** From Pomo's menu: no app waits for five minutes and the round ends five minutes later.
+- **Ghost guide.** First-run tour on the real home: Pomo points at the tower, a headstone, the swipe up for search, the hold menu and editing home. Skip or close at any step; replay it in Settings.
+- **Sections you control.** Create, rename, reorder and delete sections; drag an app onto one to add it. Pomo can do the same from chat, each change behind a Confirm card.
+- **One place per app.** Swipe up for all apps and search. Apps already on home are left out of the drawer list; search still finds everything.
+
 The original PomoDeck features (ghost apps, haunted apps, app limits, the Deck, Working on, Pomo memory) are all still here.
+
+The full write-up is in `docs/submission/kiroween-writeup.md`.
 
 ## Install
 
-1. Download `PomoDeckLauncher-2.0-kiroween.apk` from [Releases](https://github.com/AbinjithTK/pomodeck-launcher-kiroween/releases/latest).
+1. Download `PomoDeckLauncher-2.1-kiroween.apk` from [Releases](https://github.com/AbinjithTK/pomodeck-launcher-kiroween/releases/latest).
 2. If Play Protect blocks it: Play Store, profile picture, Play Protect, gear, turn off scanning, install, turn it back on.
 3. Set PomoDeck Launcher as the home app. Android 8 or newer.
 
@@ -29,11 +37,13 @@ The original PomoDeck features (ghost apps, haunted apps, app limits, the Deck, 
 
 About 5 minutes.
 
-1. The Graveyard theme is on by default (Settings, Home). For headstones, grant Usage access when Pomo asks, or in Settings.
-2. Hold Pomo at the edge. Watch the green glow, then pick Focus. Choose 15 min and an app, Start focus. Tap that app on home to see the stop screen.
-3. Tap Ask Pomo and type `set a 2 minute timer`. Watch the bead on the tower dial and the line under the time.
-4. In the bubble tap +, then Screenshot. Allow screen sharing, draw a line, tap Add to chat, then send.
-5. Headstones show only for apps you have not opened in 21 days, on a phone with that much usage history.
+1. Follow the ghost guide, or skip it. Replay it in Settings, About and help.
+2. Hold Pomo at the right edge. Watch the green glow, then pick Focus. Choose 15 min and an app, Start focus. Tap that app on home to see the stop screen.
+3. Hold Pomo, open chat and type `set a 2 minute timer`. Watch the bead on the tower dial and the line under the time.
+4. Settings, Haunted hour: turn it on and drag the band so it covers the current time. Go home to see the ghosts. Tap the moon chip for Not tonight.
+5. In the chat bubble tap +, then Screenshot. Allow screen sharing, draw a line, tap Add to chat, then send.
+6. Swipe up on home for all apps and search.
+7. Headstones show only for apps you have not opened in 21 days, on a phone with that much usage history and Usage access on.
 
 ## Build
 
