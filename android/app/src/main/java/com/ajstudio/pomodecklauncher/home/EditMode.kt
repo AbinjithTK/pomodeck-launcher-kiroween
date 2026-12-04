@@ -121,13 +121,15 @@ fun sectionsOn(look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Bo
     look.layout == com.ajstudio.pomodecklauncher.domain.HomeLayout.SECTIONS && favMode
 
 /** Same as [homeCaps], but in Sections page one holds the Deck's number of apps, cut to the sections that fit. */
-fun homeCaps(maxHeight: Dp, cols: Int, look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Boolean): Reorder.Caps {
+fun homeCaps(maxHeight: Dp, cols: Int, look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Boolean, stored: Int = 0): Reorder.Caps {
     val clock = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(look.showClock, look.showDate, look.graveyard).dp
     val base = homeCaps(maxHeight, cols, clock)
     if (!sectionsOn(look, favMode)) return base
     val avail = (maxHeight - HomeReserve - clock).value
     val fit = com.ajstudio.pomodecklauncher.domain.Sections.fitting(avail, SectionHeaderH.value, HomeCell.value, SectionGap.value, SectionFooterH.value)
-    return base.copy(first = com.ajstudio.pomodecklauncher.domain.Sections.cap(look.sectionCap, fit), rows = fit)
+    // Page one holds every app its sections hold (sections grow and page one scrolls), never fewer than the Deck setting.
+    val first = maxOf(com.ajstudio.pomodecklauncher.domain.Sections.cap(look.sectionCap, fit), stored)
+    return base.copy(first = first, rows = com.ajstudio.pomodecklauncher.domain.Sections.MAX_SECTIONS)
 }
 
 private fun label(id: String) = when (id) { Essential.SEARCH -> "Search"; Essential.ASK -> "Ask Pomo"; else -> "Settings" }
@@ -261,7 +263,8 @@ fun EditHome(
     val cols = state.look.columns
     val clockH = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(state.look.showClock, state.look.showDate, state.look.graveyard).dp
     val sectionsMode = sectionsOn(state.look, state.favMode)
-    val caps = remember(pagerRect, cols, state.look, state.favMode) { homeCaps(with(density) { pagerRect.height.toDp() }, cols, state.look, state.favMode) }
+    val stored = state.sections.sumOf { it.size }
+    val caps = remember(pagerRect, cols, state.look, state.favMode, stored) { homeCaps(with(density) { pagerRect.height.toDp() }, cols, state.look, state.favMode, stored) }
     val pagesNow = Reorder.pages(grid, caps)
     // Sections on page one: saved sizes fitted to the apps in the list as it is being arranged.
     val secsNow = if (sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.fit(state.sections, minOf(caps.first, grid.size)) else emptyList()

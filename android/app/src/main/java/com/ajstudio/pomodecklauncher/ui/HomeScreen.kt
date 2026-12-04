@@ -294,7 +294,7 @@ fun HomeScreen(
                 val cell = HomeCell
                 val cols = state.look.columns
                 val clockH = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(state.look.showClock, state.look.showDate, state.look.graveyard).dp
-                val caps = homeCaps(maxHeight, cols, state.look, state.favMode)
+                val caps = homeCaps(maxHeight, cols, state.look, state.favMode, state.sections.sumOf { it.size })
                 val sectionsMode = com.ajstudio.pomodecklauncher.home.sectionsOn(state.look, state.favMode)
                 val hopCell = (maxWidth - 32.dp) / cols
                 val sectionCellW = (maxWidth - 32.dp) / com.ajstudio.pomodecklauncher.domain.Sections.ROW

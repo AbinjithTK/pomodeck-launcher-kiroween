@@ -105,6 +105,27 @@ object Sections {
     }
 
     /** A new empty section at the end, or null when the name is empty or there is no room for another row ([room] rows fit). */
+    /**
+     * A new section named [raw] holding [picks], at the end of the sections. Each picked app leaves the section (or the
+     * later pages) it was in, in home order; nothing else moves. Null when the name is empty or eight sections exist.
+     */
+    fun <T> createWith(apps: List<T>, secs: List<Sec>, raw: String, picks: List<T>): Moved<T>? {
+        val name = trimName(raw)
+        if (name.isEmpty() || secs.size >= MAX_SECTIONS) return null
+        val total = secs.sumOf { it.size }.coerceAtMost(apps.size)
+        val chosen = apps.filter { it in picks }.toSet()
+        val placed = ArrayList<T>(); val sizes = ArrayList<Sec>()
+        var at = 0
+        for (s in secs) {
+            val slice = apps.subList(at.coerceAtMost(total), (at + s.size).coerceAtMost(total))
+            val keep = slice.filter { it !in chosen }
+            placed += keep; sizes += s.copy(size = keep.size); at += s.size
+        }
+        val moved = apps.filter { it in chosen }
+        val rest = apps.drop(total).filter { it !in chosen }
+        return Moved(placed + moved + rest, sizes + Sec(name, moved.size))
+    }
+
     fun create(secs: List<Sec>, raw: String, room: Int): List<Sec>? {
         val name = trimName(raw)
         if (name.isEmpty() || secs.size >= minOf(room, MAX_SECTIONS)) return null

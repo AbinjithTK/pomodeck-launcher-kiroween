@@ -1020,7 +1020,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         if (!com.ajstudio.pomodecklauncher.home.sectionsOn(s.look, s.favMode)) return emptyList()
         val first = caps?.first ?: com.ajstudio.pomodecklauncher.domain.Sections.clampCap(s.look.sectionCap)
-        return com.ajstudio.pomodecklauncher.domain.Sections.fit(s.sections, minOf(first, s.apps.size))
+        // Sections grow, so page one holds at least what they already hold.
+        return com.ajstudio.pomodecklauncher.domain.Sections.fit(s.sections, minOf(maxOf(first, s.sections.sumOf { it.size }), s.apps.size))
     }
 
     private fun sectionIndexOf(pkg: String): Int {
@@ -1071,10 +1072,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         val secs = sectionsNow()
         if (secs.isEmpty()) return "Sections are not showing on home."
-        var next = S.create(secs, name, sectionRoom()) ?: return if (name.isBlank()) "A section needs a name." else "There is no room for another section on this page."
-        var apps: List<AppEntry>? = null
-        if (pkgs.isNotEmpty()) S.moveMany(s.apps, next, s.apps.filter { it.component.packageName in pkgs }, next.lastIndex)?.let { apps = it.apps; next = it.secs }
-        applySections(apps, next, "Undo new section")
+        if (name.isBlank()) return "A section needs a name."
+        val r = S.createWith(s.apps, secs, name, s.apps.filter { it.component.packageName in pkgs }) ?: return "There is no room for another section."
+        applySections(r.apps.takeIf { it != s.apps }, r.secs, "Undo new section")
         return null
     }
 
