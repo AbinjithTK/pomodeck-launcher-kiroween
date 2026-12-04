@@ -121,7 +121,7 @@ fun sectionsOn(look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Bo
 
 /** Same as [homeCaps], but in Sections page one holds the Deck's number of apps, cut to the sections that fit. */
 fun homeCaps(maxHeight: Dp, cols: Int, look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Boolean): Reorder.Caps {
-    val clock = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(look.showClock, look.showDate).dp
+    val clock = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(look.showClock, look.showDate, look.graveyard).dp
     val base = homeCaps(maxHeight, cols, clock)
     if (!sectionsOn(look, favMode)) return base
     val avail = (maxHeight - HomeReserve - clock).value
@@ -218,6 +218,8 @@ fun EditHome(
     /** Replaces the Undo and Done row (the draw bar). */
     bar: (@Composable () -> Unit)? = null,
     addWidget: (() -> Unit)? = null,
+    /** Opens Settings from edit mode, so it is reachable without Pomo. */
+    onSettings: (() -> Unit)? = null,
     /** The newest widget change to take back, when there is one: it is what Undo does next. */
     widgetUndo: String? = null,
     /** The one-time line for the first edit, and what a tap on it does. */
@@ -245,7 +247,7 @@ fun EditHome(
     val dockRects = remember { HashMap<Int, Rect>() }
     val chipRects = remember { HashMap<String, Rect>() }
     val cols = state.look.columns
-    val clockH = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(state.look.showClock, state.look.showDate).dp
+    val clockH = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(state.look.showClock, state.look.showDate, state.look.graveyard).dp
     val sectionsMode = sectionsOn(state.look, state.favMode)
     val caps = remember(pagerRect, cols, state.look, state.favMode) { homeCaps(with(density) { pagerRect.height.toDp() }, cols, state.look, state.favMode) }
     val pagesNow = Reorder.pages(grid, caps)
@@ -487,6 +489,12 @@ fun EditHome(
                             modifier = Modifier.background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Green, RoundedCornerShape(99.dp))
                                 .clickable { addWidget() }.padding(horizontal = 12.dp, vertical = 13.dp),
                         )
+                        // Settings is always one long-press away, even with Pomo hidden.
+                        if (onSettings != null) Text(
+                            "Settings", style = PomoText.Body, color = TextMain, maxLines = 1,
+                            modifier = Modifier.background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Separator, RoundedCornerShape(99.dp))
+                                .clickable { onSettings() }.padding(horizontal = 12.dp, vertical = 13.dp),
+                        )
                         Text(
                             "Done", style = PomoText.BodyStrong, color = Bg,
                             modifier = Modifier.background(Green, RoundedCornerShape(99.dp)).clickable { onDone() }.padding(horizontal = 20.dp, vertical = 13.dp),
@@ -494,12 +502,7 @@ fun EditHome(
                     }
                 }
             }
-            EssentialsBar(ess, editing = true, onTap = { id ->
-                if (held == null) {
-                    val next = Essential.toggle(ess, id)
-                    if (next != ess) { ess = next; onCommit(grid, dock, next) }
-                }
-            }, rects = chipRects, dragging = (held as? Held.Chip)?.id)
+            // The Search, Ask Pomo and Settings row is gone from home: search is a swipe, chat and Settings are in Pomo's menu.
             Box(Modifier.padding(horizontal = 16.dp)) { EditDock(dock, original, hoverDock, (held as? Held.Icon)?.takeIf { it.fromDock }?.app ?: landing?.app, still, dockRects) }
         }
 

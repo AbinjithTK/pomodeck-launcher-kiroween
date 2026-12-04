@@ -178,7 +178,8 @@ class HauntedHourTest {
                 if (ps.subList(i, i + 9).any { !it.inBounds }) continue
                 var len = 0f
                 for (k in i until i + 8) len += hypot(ps[k + 1].x - ps[k].x, ps[k + 1].y - ps[k].y)
-                assertTrue("seed $seed at ${i * 50} ms moved $len", len > 0.05f)
+                // A ghost that has just come back lingers over a cell, slowly, so the floor is lower than mid-flight speed.
+                assertTrue("seed $seed at ${i * 50} ms moved $len", len > 0.02f)
             }
         }
     }

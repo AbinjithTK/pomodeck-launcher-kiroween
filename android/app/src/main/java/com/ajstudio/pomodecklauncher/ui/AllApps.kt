@@ -95,7 +95,9 @@ fun AllAppsSheet(
         val keyboard = LocalSoftwareKeyboardController.current
         LaunchedEffect(Unit) { delay(120); runCatching { focus.requestFocus(); keyboard?.show() } }
 
-        val all = remember(state.all, state.hidden) { state.all.filter { it.key !in state.hidden }.sortedBy { it.label.lowercase() } }
+        // PomoDeck's own entry is left out of the list and search: you are already here. The phone's Settings app stays.
+        val self = androidx.compose.ui.platform.LocalContext.current.packageName
+        val all = remember(state.all, state.hidden) { state.all.filter { it.key !in state.hidden && it.component.packageName != self }.sortedBy { it.label.lowercase() } }
         val onHome = remember(state.apps, state.dock, state.favMode) { if (state.favMode) (state.apps + state.dock).toSet() else all.toSet() }
         val results = remember(all, q, state.launches) { Finder.search(all, q, { state.launches[it.key] ?: 0 }) { it.label } }
         val plan = remember(q) { preview(q) }

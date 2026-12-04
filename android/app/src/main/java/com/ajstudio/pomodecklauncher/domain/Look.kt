@@ -75,12 +75,15 @@ object ClockBlock {
     const val BOTH_DP = 156
     const val CLOCK_ONLY_DP = 132
     const val DATE_ONLY_DP = 52
-    fun heightDp(showClock: Boolean, showDate: Boolean): Int = when {
-        showClock && showDate -> BOTH_DP
-        showClock -> CLOCK_ONLY_DP
+    fun heightDp(showClock: Boolean, showDate: Boolean, tower: Boolean = false): Int = when {
+        showClock && showDate -> BOTH_DP + if (tower) TOWER_EXTRA_DP else 0
+        showClock -> CLOCK_ONLY_DP + if (tower) TOWER_EXTRA_DP else 0
         showDate -> DATE_ONLY_DP
         else -> 0
     }
+
+    /** The fallen clock tower (graveyard look) is drawn about 18% larger so the time reads clearly. */
+    const val TOWER_EXTRA_DP = 28
 
     const val HIDE_LINE = "Clock hidden. You can bring it back in Deck, under Look."
     const val HIDE_DATE_LINE = "Date hidden. You can bring it back in Deck, under Look."

@@ -52,6 +52,8 @@ import com.ajstudio.pomodecklauncher.domain.GhostWander
 import com.ajstudio.pomodecklauncher.domain.HauntedHour
 import com.ajstudio.pomodecklauncher.domain.TileText
 import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.translate
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -110,15 +112,42 @@ fun HauntedGhosts(
         val areaH = constraints.maxHeight.toFloat()
         // Where each ghost is this frame (x, y in px), so a name behind another ghost can step back.
         val pos = remember(apps.size, salt) { FloatArray(apps.size * 2) { -9999f } }
+        // One path per ghost and one start time, shared by the ghosts and their light trails.
+        val rows = ((apps.size + cols - 1) / cols).coerceAtLeast(1)
+        val tracks = remember(apps.map { it.key }, salt) { apps.map { GhostTrack(it.key.hashCode().toLong() * 7919L + salt, cols, rows) } }
+        val t0 = remember(salt) { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { time.value } }
+        // The light trails: a soft green wake behind each ghost, a few hundred ms long, thinner and dimmer at the tail.
+        // One canvas for all of them, drawn from the same shared clock.
+        if (!still) Canvas(Modifier.matchParentSize()) {
+            val t = time.value
+            val ms = ((t - t0) * 1000f).toLong()
+            val k = (HauntFx.intensity.floatValue / 0.25f).coerceIn(0f, 1f)
+            if (k <= 0f) return@Canvas
+            val w = GhostW.toPx(); val h = (GhostBox + NameH).toPx()
+            val r0 = 10.dp.toPx()
+            tracks.forEach { tr ->
+                for (n in 1..TRAIL_STEPS) {
+                    val p = tr.at(ms - n * TRAIL_STEP_MS)
+                    if (p.phase == GhostWander.Phase.AWAY) continue
+                    val f = 1f - n / (TRAIL_STEPS + 1f)
+                    val c = Offset(p.x * (areaW - w) + w / 2f, p.y * (areaH - h) + GhostBox.toPx() * 0.5f)
+                    drawCircle(NameGreen.copy(alpha = 0.14f * f * k), r0 * (0.35f + 0.65f * f), c, blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
+                }
+            }
+        }
         androidx.compose.runtime.key(apps.size, salt) {
             apps.forEachIndexed { i, app ->
                 androidx.compose.runtime.key(app.key) {
-                    Ghost(app, i, apps.size, cols, rowH, stillTop, areaW, areaH, time, still, salt, slot, fade, onOpen, onMenu, pos)
+                    Ghost(app, i, apps.size, cols, rowH, stillTop, areaW, areaH, time, still, salt, slot, fade, onOpen, onMenu, pos, tracks[i], t0)
                 }
             }
         }
     }
 }
+
+/** Trail length: steps x step = about 320 ms. Shorten first if frames drop. */
+private const val TRAIL_STEPS = 8
+private const val TRAIL_STEP_MS = 40L
 
 private val GhostBox = 56.dp
 private val NameH = 18.dp
@@ -130,12 +159,10 @@ private fun Ghost(
     app: AppEntry, index: Int, count: Int, cols: Int, rowH: Dp, stillTop: Dp, areaW: Float, areaH: Float,
     time: State<Float>, still: Boolean, salt: Long,
     slot: androidx.compose.runtime.MutableIntState, fade: Animatable<Float, *>,
-    onOpen: (AppEntry) -> Unit, onMenu: (AppEntry) -> Unit, pos: FloatArray,
+    onOpen: (AppEntry) -> Unit, onMenu: (AppEntry) -> Unit, pos: FloatArray, track: GhostTrack, t0: Float,
 ) {
     val seed = app.key.hashCode()
-    val track = remember(app.key, salt) { GhostTrack(seed.toLong() * 7919L + salt) }
     val phase = remember(app.key) { HauntedHour.hash01(seed, 5) * 6.28f }
-    val t0 = remember { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { time.value } }
     // The bank angle follows a smoothed velocity: it is averaged over the last moments, so it never snaps.
     Box(
         Modifier
@@ -153,9 +180,10 @@ private fun Ghost(
                     val t = time.value
                     val ms = ((t - t0) * 1000f).toLong()
                     val p = track.at(ms)
-                    val pa = track.at(ms - 120L); val pb = track.at(ms + 120L)
-                    val vx = (pb.x - pa.x) / 0.24f
-                    val s = GhostDepth.swell(t, index, count)
+                    // Bank from velocity averaged over 0.6 s, and an extra ease on the swell, so neither ever snaps.
+                    val pa = track.at(ms - 300L); val pb = track.at(ms + 300L)
+                    val vx = (pb.x - pa.x) / 0.6f
+                    val s = GhostDepth.swell(t, index, count).let { it * it * (3f - 2f * it) }
                     translationX = p.x * (areaW - w) + sin(t * 1.3f + phase) * 3f * density
                     translationY = p.y * (areaH - h) + sin(t * 2.1f + phase) * 4f * density
                     rotationZ = (vx * 16f).coerceIn(-12f, 12f)
@@ -250,6 +278,31 @@ fun HauntedAtmosphere(time: State<Float>, intensity: () -> Float, still: Boolean
                 val x = rnd.nextFloat() * w
                 drawRect(Color.White.copy(alpha = (s * (0.5f + 0.8f * rnd.nextFloat())).coerceAtMost(0.6f)), Offset(x, y), Size(20f + rnd.nextFloat() * 160f, 1.5f + rnd.nextFloat() * 2.5f))
             }
+        }
+    }
+}
+
+/**
+ * Fine film grain over the whole home. The noise tile is made once; while [animated] it only shifts each frame
+ * (about 24 times a second), so no bitmap is ever made again. Still with animations off. Never takes a touch.
+ */
+@Composable
+fun FilmGrain(time: State<Float>?, strength: () -> Float, animated: Boolean, modifier: Modifier = Modifier) {
+    val tile = remember {
+        val n = 128
+        val px = IntArray(n * n)
+        val r = Random(7)
+        for (i in px.indices) { val v = r.nextInt(256); px[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+        android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+    val brush = remember(tile) { androidx.compose.ui.graphics.ShaderBrush(androidx.compose.ui.graphics.ImageShader(tile, androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated)) }
+    Canvas(modifier.fillMaxSize()) {
+        val a = strength().coerceIn(0f, 0.2f)
+        if (a <= 0f) return@Canvas
+        val frame = if (animated && time != null) (time.value * 24f).toInt() else 0
+        val ox = HauntedHour.hash01(frame, 21) * 128f; val oy = HauntedHour.hash01(frame, 22) * 128f
+        translate(-ox, -oy) {
+            drawRect(brush, topLeft = Offset.Zero, size = Size(size.width + 128f, size.height + 128f), alpha = a)
         }
     }
 }

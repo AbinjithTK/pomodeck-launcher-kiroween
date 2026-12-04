@@ -3,7 +3,7 @@ package com.ajstudio.pomodecklauncher.domain
 /** The steps of the ghost guide, in order. The first and last always show; a permission step shows only while it is still needed. */
 enum class TourStep(val perm: Boolean = false, val onHome: Boolean = false) {
     WELCOME, HOME_ROLE(perm = true), USAGE(perm = true), NOTIFS(perm = true),
-    TOWER(onHome = true), GRAVE(onHome = true), ASK(onHome = true), HOLD(onHome = true), EDIT(onHome = true), FINISH,
+    TOWER(onHome = true), GRAVE(onHome = true), SWIPE(onHome = true), HOLD(onHome = true), EDIT(onHome = true), FINISH,
 }
 
 /** What is already granted, read from the real phone state. [notifsAsk] is false below Android 13, where nothing needs asking. */

@@ -131,7 +131,6 @@ fun GhostTourScreen(vm: GhostTourViewModel) {
         val target: Rect? = when (step) {
             TourStep.TOWER -> onScreen(measured(CoachId.TOWER))
             TourStep.GRAVE -> realGrave ?: example
-            TourStep.ASK -> clamped(measured(CoachId.ASK)) ?: clamped(measured(CoachId.POMO))
             TourStep.HOLD -> clamped(measured(CoachId.POMO))
             else -> null
         }?.let { Rect(it.left - pad, it.top - pad, it.right + pad, it.bottom + pad) }

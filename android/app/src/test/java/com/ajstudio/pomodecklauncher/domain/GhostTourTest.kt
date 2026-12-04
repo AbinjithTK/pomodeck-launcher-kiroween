@@ -14,7 +14,7 @@ class GhostTourTest {
 
     @Test fun grantedPermissionsAreSkipped() {
         assertEquals(
-            listOf(TourStep.WELCOME, TourStep.TOWER, TourStep.GRAVE, TourStep.ASK, TourStep.HOLD, TourStep.EDIT, TourStep.FINISH),
+            listOf(TourStep.WELCOME, TourStep.TOWER, TourStep.GRAVE, TourStep.SWIPE, TourStep.HOLD, TourStep.EDIT, TourStep.FINISH),
             GhostTour.steps(all),
         )
         val s = GhostTour.steps(none.copy(usage = true))

@@ -12,7 +12,7 @@ import kotlin.random.Random
  * stretches the ghost may leave through a random edge, stay away 2 to 5 seconds and come back from another edge.
  * Ask for any time; the path extends itself in order. Positions are 0..1 across the page.
  */
-class GhostTrack(seed: Long) {
+class GhostTrack(seed: Long, private val cols: Int = 4, private val rows: Int = 5) {
     private class Wp(val x: Float, val y: Float, val vx: Float, val vy: Float, val t: Long)
     private class Piece(val t0: Long, val t1: Long, val pts: List<Wp>, val away: Boolean)
 
@@ -23,6 +23,7 @@ class GhostTrack(seed: Long) {
     private var cx = 0.1f + 0.8f * rnd.nextFloat()
     private var cy = 0.1f + 0.8f * rnd.nextFloat()
     private var dir = rnd.nextFloat() * 6.2832f
+    private var reentering = false
 
     private fun inside(x: Float, y: Float) = x in 0.03f..0.97f && y in 0.03f..0.97f
     private fun out(x: Float, y: Float) = x < 0f || x > 1f || y < 0f || y > 1f
@@ -38,17 +39,28 @@ class GhostTrack(seed: Long) {
     private fun extend() {
         val first = pieces.isEmpty()
         val raw = ArrayList<Triple<Float, Float, Float>>() // x, y, speed
-        val base = 0.34f + 0.2f * rnd.nextFloat()
-        fun sp() = (base + 0.12f * (rnd.nextFloat() - 0.5f)).coerceIn(0.3f, 0.6f)
+        // Lower top speed and gentler turns than before, so the wandering reads as a slow drift.
+        val base = 0.28f + 0.14f * rnd.nextFloat()
+        fun sp() = (base + 0.08f * (rnd.nextFloat() - 0.5f)).coerceIn(0.24f, 0.45f)
         var x = cx; var y = cy; var d = dir
         raw += Triple(x, y, sp())
+        if (reentering) {
+            reentering = false
+            // Back on screen: it heads for a random cell and lingers there a moment before wandering again (visual only).
+            val ex = (rnd.nextInt(cols) + 0.5f) / cols; val ey = (rnd.nextInt(rows) + 0.5f) / rows
+            raw += Triple(ex, ey, 0.25f)
+            val a0 = rnd.nextFloat() * 6.2832f
+            raw += Triple((ex + cos(a0) * 0.08f).coerceIn(0.03f, 0.97f), (ey + sin(a0) * 0.06f).coerceIn(0.03f, 0.97f), 0.24f)
+            raw += Triple((ex + cos(a0 + 2.4f) * 0.08f).coerceIn(0.03f, 0.97f), (ey + sin(a0 + 2.4f) * 0.06f).coerceIn(0.03f, 0.97f), 0.26f)
+            x = raw.last().first; y = raw.last().second; d = a0 + 2.4f
+        }
         val n = 3 + rnd.nextInt(3)
         for (i in 0 until n) {
             var ok = false
             var nx = x; var ny = y; var nd = d
             for (k in 0 until 16) {
-                val turn = (rnd.nextFloat() - 0.5f) * 2f * 1.55f
-                val len = 0.26f + 0.3f * rnd.nextFloat()
+                val turn = (rnd.nextFloat() - 0.5f) * 2f * 1.2f
+                val len = 0.3f + 0.3f * rnd.nextFloat()
                 nd = d + (if (k >= 8) -turn else turn)
                 nx = x + cos(nd) * len; ny = y + sin(nd) * len
                 if (inside(nx, ny)) { ok = true; break }
@@ -88,14 +100,16 @@ class GhostTrack(seed: Long) {
             pieces += Piece(end, end + away, listOf(Wp(l.first, l.second, 0f, 0f, end)), true)
             end += away
             val (ex, ey) = outside(rnd.nextInt(4), rnd.nextFloat())
-            cx = ex; cy = ey; dir = atan2(0.5f - ey, 0.5f - ex)
+            cx = ex; cy = ey; dir = atan2(0.5f - ey, 0.5f - ex); reentering = true
         } else { cx = x; cy = y; dir = d }
     }
 
     fun at(tMs: Long): GhostWander.Pose {
         val t = tMs.coerceAtLeast(0L)
         while (end <= t || pieces.isEmpty()) extend()
-        if (cur >= pieces.size || pieces[cur].t0 > t) cur = 0
+        if (cur >= pieces.size) cur = 0
+        // Trails and the bank look a little back in time: step back rather than scan from the start.
+        while (cur > 0 && pieces[cur].t0 > t) cur--
         while (pieces[cur].t1 <= t) cur++
         val pc = pieces[cur]
         if (pc.away) { val w = pc.pts[0]; return GhostWander.Pose(w.x, w.y, GhostWander.Phase.AWAY, 0f, 0f) }

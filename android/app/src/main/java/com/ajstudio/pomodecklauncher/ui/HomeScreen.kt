@@ -262,7 +262,7 @@ fun HomeScreen(
                 edit.commit, { if (widgets.undos.isNotEmpty()) widgets.undoLast() else edit.undo() }, edit.done, lift,
                 extraPages = widgets.editPages(), extraPage = { WidgetPage(widgets, it, true, still) },
                 lockPager = wm is WMode.Draw, goTo = widgets.goTo, onWent = { widgets.goTo = null },
-                bar = drawBar, addWidget = widgets::startAdd,
+                bar = drawBar, addWidget = widgets::startAdd, onSettings = { edit.done(); onOpenDeck() },
                 widgetUndo = widgets.undos.lastOrNull()?.let { com.ajstudio.pomodecklauncher.widget.WidgetLayout.undoLabel(it) },
                 coach = if (widgets.coach) "Hold an app to move it. Tap Add a widget to draw one." else null, onCoach = widgets::coachDone,
                 startPage = userPage,
@@ -285,7 +285,7 @@ fun HomeScreen(
                 // The first page also holds the clock, so it takes fewer rows.
                 val cell = HomeCell
                 val cols = state.look.columns
-                val clockH = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(state.look.showClock, state.look.showDate).dp
+                val clockH = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(state.look.showClock, state.look.showDate, state.look.graveyard).dp
                 val caps = homeCaps(maxHeight, cols, state.look, state.favMode)
                 val sectionsMode = com.ajstudio.pomodecklauncher.home.sectionsOn(state.look, state.favMode)
                 val hopCell = (maxWidth - 32.dp) / cols
@@ -396,7 +396,8 @@ fun HomeScreen(
                     )
                 }
             }
-            EssentialsBar(state.essentials, editing = false, onTap = { id -> when (id) { Essential.DECK -> onOpenDeck(); Essential.ASK -> onAsk(); else -> searching = true } })
+            // No Search, Ask Pomo and Settings row: swipe up or down for all apps and search; chat and Settings live in Pomo's hold menu.
+            Spacer(Modifier.height(6.dp))
             Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, state.usage, state.heavy, launch) { tileLong(it, true) } }
         }
 
@@ -408,6 +409,11 @@ fun HomeScreen(
         if (hhOn && !state.editing) HauntedPill(
             if (calm) com.ajstudio.pomodecklauncher.domain.HauntedHour.calmText(state.hhCoolUntil, calmNow) else com.ajstudio.pomodecklauncher.domain.HauntedHour.pillText(state.hh), onHauntedNotTonight,
             Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+        )
+        // Film grain: moving and a little stronger during haunted hour, faint and still on the normal graveyard home.
+        if (state.look.graveyard || hhOn) FilmGrain(
+            hhTime, { if (hhOn) 0.02f + 0.045f * HauntFx.intensity.floatValue.coerceIn(0f, 1f) else 0.02f },
+            animated = hhOn && !still,
         )
         hhMenu?.let { m -> HauntedMenu(m, { hhMenu = null; launch(m) }, { hhMenu = null }, Modifier.align(Alignment.Center)) }
         hhTrans?.let { SpookyTransition(it) }
@@ -470,7 +476,7 @@ internal fun Clock(
     val now by produceState(Date()) {
         while (true) { value = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) }
     }
-    val h = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(look.showClock, look.showDate).dp
+    val h = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(look.showClock, look.showDate, look.graveyard).dp
     // With the graveyard look the time lives only on the fallen clock tower: no big digits above it.
     if (look.graveyard && look.showClock) {
         ClockTower(
