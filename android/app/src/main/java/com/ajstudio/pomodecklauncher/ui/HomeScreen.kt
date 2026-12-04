@@ -133,8 +133,6 @@ fun HomeScreen(
 ) {
     val still = reducedMotion()
     androidx.compose.runtime.SideEffect { GraveyardTheme.on.value = state.look.graveyard }
-    var graveOpen by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(graveOpen) { HomeCover.covered.value = graveOpen }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { HomeCover.covered.value = false } }
     androidx.compose.runtime.LaunchedEffect(Unit) { widgets.refresh() }
     // The digest page is the last page, and only while the digest is on, allowed by the phone, and has apps chosen.
@@ -313,7 +311,7 @@ fun HomeScreen(
                                                 onLongPress = { onLongPress(app) }, trip = trip, slotCol = slotCol, slotRow = slotRow, field = ghostField, page = page,
                                                 onFlip = { hop?.let { h -> onHopFlip(h.id) } }, onRan = { hop?.let { h -> onHopDone(h.id) } }, nameAlpha = nameAlpha)
                                         } else {
-                                            AppTile(app, showLabel = true, ghost = pkg in state.ghosts && !state.look.graveyard, still = still,
+                                            AppTile(app, showLabel = true, ghost = pkg in state.ghosts && !state.look.graveyard, grave = pkg in state.ghosts && state.look.graveyard, still = still,
                                                 original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,
                                                 usage = state.usage[pkg], heavy = pkg in state.heavy, nameAlpha = nameAlpha,
                                                 onLongClick = { tileLong(app, false) }) { onLaunch(app) }
@@ -325,7 +323,7 @@ fun HomeScreen(
                     }
                     Box(Modifier.fillMaxWidth()) {
                         PageDots(total, pager.currentPage)
-                        if (state.look.graveyard) GraveButton(Modifier.align(Alignment.CenterStart).padding(start = 12.dp)) { graveOpen = true }
+
                     }
                 }
             }
@@ -343,9 +341,7 @@ fun HomeScreen(
             onClose = { searching = false }, still = still, onOpenDeck = { searching = false; onOpenDeck() },
         )
 
-        if (graveOpen) AppGraveyardScreen(state.all, onChanged = onGraveChanged, onClose = { graveOpen = false })
-
-        if (!state.editing && !graveOpen) PomoLayer(
+        if (!state.editing) PomoLayer(
             say = state.say,
             asking = state.asking,
             askOpen = state.askOpen,
@@ -451,6 +447,8 @@ internal fun AppTile(
     usage: Float? = null, heavy: Boolean = false,
     /** Wears a small ghost badge (edit mode, where haunted apps show in their real cell). */
     haunted: Boolean = false,
+    /** Not opened for 21 days, with the graveyard look on: a headstone plate, the glyph cut into it, a small ghost at its corner. */
+    grave: Boolean = false,
     /** 1 at rest, 0 while the tile is displaced (a glide to a new slot or a step aside), so two names never overlap. */
     nameAlpha: () -> Float = { 1f },
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
@@ -480,24 +478,35 @@ internal fun AppTile(
             .graphicsLayer { translationY = drift * density; alpha = if (ghost) 0.38f else 1f; scaleX = pressScale; scaleY = pressScale },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val shape = RoundedCornerShape(PlateRadius)
+        val graveNow = grave && morph == 0f
+        val shape = if (graveNow) RoundedCornerShape(topStart = PlateSize / 2, topEnd = PlateSize / 2, bottomStart = PlateRadius * 0.6f, bottomEnd = PlateRadius * 0.6f)
+            else RoundedCornerShape(PlateRadius)
         val heavyNow = heavy && morph == 0f
+        // The carved look: the glyph's shadow sits a hair above it, so the glyph reads as cut into the stone.
+        val carveShadow by produceState<ImageBitmap?>(null, app.component, graveNow, original) {
+            value = if (!graveNow || original) null else withContext(Dispatchers.Default) { Apps.icon(context, app, 0xFF05070A.toInt(), original = false) }
+        }
         Box(
             Modifier.size(PlateSize)
                 .then(
                     when {
+                        graveNow -> Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF1D232C), Surface2)), shape).border(1.dp, Color(0xFF2A313B), shape)
                         morph > 0f -> Modifier.background(Surface2.copy(alpha = Surface2.alpha * (1f - morph)), shape)
                         ghost && halloween -> Modifier.border(1.5.dp, TextMuted, shape)
                         heavyNow -> Modifier.background(Surface2, shape).border(1.5.dp, PomoRed, shape)
                         else -> Modifier.background(Surface2, shape)
                     },
                 )
-                .semantics { contentDescription = app.label + (if (ghost) ", ghost" else "") + (if (heavyNow) ", used a lot today" else "") },
+                .semantics { contentDescription = app.label + (if (ghost) ", ghost" else "") + (if (graveNow) ", not opened in 21 days" else "") + (if (heavyNow) ", used a lot today" else "") },
             contentAlignment = Alignment.Center,
         ) {
             if (morph > 0f) IconToGhost(icon, morph, iconSize = 34.dp, box = PlateSize, original = original)
+            else if (graveNow) Box(Modifier.padding(top = 5.dp)) {
+                carveShadow?.let { Image(it, contentDescription = null, modifier = Modifier.offset(y = (-1).dp).size(32.dp)) }
+                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(if (original) 42.dp else 32.dp)) }
+            }
             else icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(if (original) 46.dp else 34.dp)) }
-            if (haunted && morph == 0f) GhostSprite(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).size(20.dp))
+            if ((haunted || graveNow) && morph == 0f) GhostSprite(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).size(20.dp))
         }
         // Today's time on screen: a short line under the icon, longer the more it was used. Red when it is a lot.
         if (usage != null && usage > 0.02f && morph == 0f) {
