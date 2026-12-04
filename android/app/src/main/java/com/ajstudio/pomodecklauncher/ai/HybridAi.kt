@@ -50,12 +50,19 @@ object HybridAi {
     /** The application context, for diagnosis builds only (the probe builds widgets with it). */
     @Volatile var appContext: android.content.Context? = null
 
-    private val model: GenerativeModel by lazy {
+    // One model object per cloud model name, made on first use, so the chain can switch names without rebuilding the rest.
+    private val preferCache = java.util.concurrent.ConcurrentHashMap<String, GenerativeModel>()
+    private val cloudCache = java.util.concurrent.ConcurrentHashMap<String, GenerativeModel>()
+    private val toolsCache = java.util.concurrent.ConcurrentHashMap<String, GenerativeModel>()
+
+    private fun prefer(name: String): GenerativeModel = preferCache.getOrPut(name) {
         Firebase.ai(backend = GenerativeBackend.googleAI())
-            .generativeModel(
-                modelName = AiConfig.routing.cloudModel,
-                onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE),
-            )
+            .generativeModel(modelName = name, onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE))
+    }
+
+    private fun cloud(name: String): GenerativeModel = cloudCache.getOrPut(name) {
+        Firebase.ai(backend = GenerativeBackend.googleAI())
+            .generativeModel(modelName = name, onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD))
     }
 
     /** ONLY_ON_DEVICE: used for anything built from usage data, which must not leave the phone. */
@@ -68,19 +75,11 @@ object HybridAi {
     }
 
     /** Cloud only, for big thinks. The prompt holds goal text and nothing else (see TaskPrompts.big). */
-    private val cloudOnly: GenerativeModel by lazy {
-        Firebase.ai(backend = GenerativeBackend.googleAI())
-            .generativeModel(
-                modelName = AiConfig.routing.cloudModel,
-                onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD),
-            )
-    }
-
     suspend fun askCloud(prompt: String, job: Job = Job.TASK): AiReply {
         if (!configured) return AiReply("", Source.NONE, Warm.NOT_SET_UP)
         if (!AiConfig.routing.allows(job)) return AiReply("", Source.NONE, Warm.CLOUD_PAUSED)
-        return CloudGuard.run(ASK_CALL_MS, { AiReply("", Source.NONE, Warm.CANT_REACH) }) {
-            AiReply(cloudOnly.generateContent(prompt).text?.trim().orEmpty(), Source.CLOUD)
+        return ModelChain.run(ASK_CALL_MS, { AiReply("", Source.NONE, Warm.CANT_REACH) }) { name ->
+            AiReply(cloud(name).generateContent(prompt).text?.trim().orEmpty(), Source.CLOUD)
         }
     }
 
@@ -91,13 +90,13 @@ object HybridAi {
     class ToolReply(val call: ToolCall?, val text: String, val source: Source, val error: String? = null)
 
     /** Cloud only, with the tool declarations (names, descriptions and argument names: static, no apps, no usage). */
-    private val cloudWithTools: GenerativeModel by lazy {
-        val decls = ChatPrompts.cloudDeclarations(ToolRegistry()).map { (name, desc, params) ->
-            FunctionDeclaration(name, desc, params.associate { it.name to Schema.string(it.desc) }, params.filter { !it.required }.map { it.name })
+    private fun cloudWithTools(name: String): GenerativeModel = toolsCache.getOrPut(name) {
+        val decls = ChatPrompts.cloudDeclarations(ToolRegistry()).map { (n, desc, params) ->
+            FunctionDeclaration(n, desc, params.associate { it.name to Schema.string(it.desc) }, params.filter { !it.required }.map { it.name })
         }
         Firebase.ai(backend = GenerativeBackend.googleAI())
             .generativeModel(
-                modelName = AiConfig.routing.cloudModel,
+                modelName = name,
                 tools = listOf(Tool.functionDeclarations(decls)),
                 onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD),
             )
@@ -110,8 +109,8 @@ object HybridAi {
     suspend fun askCloudTool(prompt: String): ToolReply {
         if (!configured) return ToolReply(null, "", Source.NONE, Warm.NOT_SET_UP)
         if (!AiConfig.routing.allows(Job.CHAT)) return ToolReply(null, "", Source.NONE, Warm.CLOUD_PAUSED)
-        return CloudGuard.run(ASK_CALL_MS, { ToolReply(null, "", Source.NONE, Warm.CANT_REACH) }) {
-            val r = cloudWithTools.generateContent(prompt)
+        return ModelChain.run(ASK_CALL_MS, { ToolReply(null, "", Source.NONE, Warm.CANT_REACH) }) { name ->
+            val r = cloudWithTools(name).generateContent(prompt)
             val fc = r.functionCalls.firstOrNull()
             if (fc != null) ToolReply(ToolCall(fc.name, fc.args.mapValues { it.value.toString().trim('"') }), "", Source.CLOUD)
             else ToolReply(null, r.text?.trim().orEmpty(), Source.CLOUD)
@@ -132,24 +131,26 @@ object HybridAi {
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
     }
 
-    private val lineCloudModels = HashMap<Int, GenerativeModel>()
+    private val lineCloudModels = HashMap<String, GenerativeModel>()
+    /** A live line has no time limit of its own here before; callers already cap it, so this is only a backstop. */
+    private const val LINE_CALL_MS = 20_000L
 
     /** One live line from the cloud. Takes a [CloudPrompt], which cannot hold usage. Null when the line job is off or the answer did not come from the cloud. */
     suspend fun lineCloud(p: CloudPrompt, maxTokens: Int): String? {
         if (!configured || !AiConfig.routing.allows(Job.LINE)) return null
-        val m = synchronized(lineCloudModels) {
-            lineCloudModels.getOrPut(maxTokens) {
+        fun m(name: String) = synchronized(lineCloudModels) {
+            lineCloudModels.getOrPut("$name|$maxTokens") {
                 Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-                    modelName = AiConfig.routing.cloudModel,
+                    modelName = name,
                     generationConfig = generationConfig { maxOutputTokens = maxTokens },
                     onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD),
                 )
             }
         }
-        return try {
-            val r = m.generateContent(p.text)
+        return ModelChain.run(LINE_CALL_MS, { null }) { name ->
+            val r = m(name).generateContent(p.text)
             if (sourceOf(r.inferenceSource) != Source.CLOUD) null else r.text?.trim()
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        }
     }
 
     /**
@@ -183,8 +184,8 @@ object HybridAi {
         if (!configured) return AiReply("", Source.NONE, Warm.NOT_SET_UP)
         // This job may not use the cloud (Remote Config): answer on the phone only.
         if (!AiConfig.routing.allows(job)) return askOnDevice(prompt)
-        return CloudGuard.run(ASK_CALL_MS, { AiReply("", Source.NONE, Warm.CANT_REACH) }) {
-            val response = model.generateContent(prompt)
+        return ModelChain.run(ASK_CALL_MS, { AiReply("", Source.NONE, Warm.CANT_REACH) }) { name ->
+            val response = prefer(name).generateContent(prompt)
             AiReply(response.text?.trim().orEmpty(), sourceOf(response.inferenceSource))
         }
     }
@@ -211,14 +212,24 @@ object HybridAi {
     fun cloudAgent(prompt: String, registry: ToolRegistry, panelMode: Boolean, file: Pair<ByteArray, String>? = null): AgentModel? {
         if (!configured || !AiConfig.routing.allows(Job.CHAT)) return null
         val decls = declarations(registry, excludeSearch = panelMode)
-        val m = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-            modelName = AiConfig.routing.cloudModel,
+        fun model(name: String) = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = name,
             tools = listOf(Tool.functionDeclarations(decls)),
             systemInstruction = com.google.firebase.ai.type.content { text(ChatPrompts.AGENT_SYSTEM) },
             onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD),
         )
-        val chat = m.startChat()
-        AiDiag.d { "agent: model=${AiConfig.routing.cloudModel} tools=${decls.size}" }
+        // The chat in use and its model name. When a model runs out of quota mid-loop, the next model picks up the
+        // same conversation (the history so far), so the steps already taken are not lost or repeated.
+        var chatName: String? = null
+        var chat: com.google.firebase.ai.Chat? = null
+        fun chatFor(name: String): com.google.firebase.ai.Chat {
+            val c = chat
+            if (c != null && chatName == name) return c
+            val next = model(name).startChat(c?.history?.toList() ?: emptyList())
+            chat = next; chatName = name
+            return next
+        }
+        AiDiag.d { "agent: models=${ModelChain.current()} tools=${decls.size}" }
         fun turn(r: com.google.firebase.ai.type.GenerateContentResponse): ModelTurn {
             val fcs = r.functionCalls
             AiDiag.d { "agent: source=${r.inferenceSource} functionCalls=${fcs.map { it.name }} textLen=${r.text?.length ?: 0}" }
@@ -228,14 +239,16 @@ object HybridAi {
         }
         return object : AgentModel {
             override suspend fun first(): ModelTurn =
-                CloudGuard.runOr(if (file != null) ASK_CALL_MS * 2 else ASK_CALL_MS, { ModelTurn.Failed(it) }) {
+                ModelChain.run(if (file != null) ASK_CALL_MS * 2 else ASK_CALL_MS, { ModelTurn.Failed(it) }) { name ->
+                    val chat = chatFor(name)
                     turn(if (file == null) chat.sendMessage(prompt)
                         else chat.sendMessage(com.google.firebase.ai.type.content("user") { inlineData(file.first, file.second); text(prompt) }))
                 }
 
             override suspend fun answer(results: List<FnResult>): ModelTurn =
-                CloudGuard.runOr(ASK_CALL_MS, { ModelTurn.Failed(it) }) {
-                    turn(chat.sendMessage(com.google.firebase.ai.type.content("user") {
+                // The model that took the last step goes first, so a working loop does not hop between models.
+                ModelChain.run(ASK_CALL_MS, (listOfNotNull(chatName?.takeIf { !ModelChain.resting(it) }) + ModelChain.current()).distinct(), { ModelTurn.Failed(it) }) { name ->
+                    turn(chatFor(name).sendMessage(com.google.firebase.ai.type.content("user") {
                         results.forEach { r ->
                             part(com.google.firebase.ai.type.FunctionResponsePart(r.tool, kotlinx.serialization.json.buildJsonObject {
                                 r.json.forEach { (k, v) -> put(k, if (v is Int) kotlinx.serialization.json.JsonPrimitive(v) else kotlinx.serialization.json.JsonPrimitive(v.toString())) }
@@ -259,11 +272,11 @@ object HybridAi {
             }
         }.onFailure { AiDiag.d { "probe: appcheck threw " + AiDiag.why(it) } }
         try {
-            val r = cloudOnly.generateContent("Reply with the single word: ok")
+            val r = cloud(ModelChain.current().first()).generateContent("Reply with the single word: ok")
             AiDiag.d { "probe: plain ok source=${r.inferenceSource} text='${r.text?.trim()?.take(40)}'" }
         } catch (e: Exception) { AiDiag.d { "probe: plain FAILED " + AiDiag.why(e) } }
         try {
-            val r = cloudWithTools.generateContent("Call the open_app function for the app Maps.")
+            val r = cloudWithTools(ModelChain.current().first()).generateContent("Call the open_app function for the app Maps.")
             AiDiag.d { "probe: tools ok source=${r.inferenceSource} calls=${r.functionCalls.map { it.name }} text='${r.text?.trim()?.take(40)}'" }
         } catch (e: Exception) { AiDiag.d { "probe: tools FAILED " + AiDiag.why(e) } }
         // Live voice, connection only (no microphone): proves the model id and the websocket are accepted.
@@ -305,6 +318,20 @@ object HybridAi {
     suspend fun buildWidget(prompt: String, cfg: BuildCfg = AiConfig.build): ModelReply {
         if (!configured) return ModelReply("", BuildFail.NOT_SET_UP)
         if (!AiConfig.routing.allows(Job.WIDGET)) return ModelReply("", BuildFail.OFF)
+        // Same chain as chat: the widget model first, then the fallbacks, moving on only for quota or model failures.
+        var last: ModelReply? = null
+        for (name in ModelChain.order(cfg.model, AiConfig.fallbacks)) {
+            var why: CloudFail? = null
+            val r = buildWidgetOn(prompt, cfg.copy(model = name)) { why = it }
+            val f = why
+            if (r.fail == null || f == null || !ModelChain.worthNext(f)) return r
+            ModelChain.rest(name, f); last = r
+            AiDiag.d { "widget: switching model, $name rests ($f)" }
+        }
+        return last ?: ModelReply("", BuildFail.BUSY)
+    }
+
+    private suspend fun buildWidgetOn(prompt: String, cfg: BuildCfg, saw: (CloudFail) -> Unit): ModelReply {
         suspend fun once(withSchema: Boolean): ModelReply {
             val r = withTimeout(WIDGET_CALL_MS) { widgetModel(cfg, withSchema).generateContent(prompt) }
             return ModelReply(r.text.orEmpty(), null, sourceOf(r.inferenceSource))
@@ -318,8 +345,8 @@ object HybridAi {
                 schemaAccepted = false
                 try { once(false) } catch (e2: kotlinx.coroutines.CancellationException) {
                     if (e2 is kotlinx.coroutines.TimeoutCancellationException) ModelReply("", BuildFail.TIMEOUT) else throw e2
-                } catch (e2: Exception) { ModelReply("", FailKind.of(e2)) }
-            } else ModelReply("", FailKind.of(e))
+                } catch (e2: Exception) { saw(CloudFail.of(e2)); ModelReply("", FailKind.of(e2)) }
+            } else { saw(CloudFail.of(e)); ModelReply("", FailKind.of(e)) }
         }
     }
 }

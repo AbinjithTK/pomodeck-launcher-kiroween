@@ -64,6 +64,11 @@ object AiConfig {
     @Volatile var build: BuildCfg = BuildCfg.of("", 0, -1, -1, 0, BuildConfig.CLOUD_MODEL)
         private set
 
+    /** Cloud models tried in order after the main one when it is over quota (see [ModelChain]). */
+    const val KEY_FALLBACKS = "cloud_fallback_models"
+    @Volatile var fallbacks: List<String> = ModelChain.parse(BuildConfig.CLOUD_FALLBACKS)
+        private set
+
     /** Live line limits. Defaults in code; the cloud lane for haunt lines stays off until Remote Config turns it on. */
     @Volatile var live: LiveCfg = LiveCfg()
         private set
@@ -78,6 +83,7 @@ object AiConfig {
             })
             rc.setDefaultsAsync(mapOf(
                 Routing.KEY_MODEL to BuildConfig.CLOUD_MODEL,
+                KEY_FALLBACKS to BuildConfig.CLOUD_FALLBACKS,
                 Routing.KEY_TOKEN_CAP to Routing.DEFAULT_TOKEN_CAP.toLong(),
                 Routing.KEY_CLOUD_JOBS to Routing.DEFAULT_JOBS,
                 Routing.KEY_W_MODEL to "",
@@ -103,6 +109,7 @@ object AiConfig {
         runCatching {
             routing = Routing.of(rc.getString(Routing.KEY_MODEL), rc.getLong(Routing.KEY_TOKEN_CAP),
                 rc.getString(Routing.KEY_CLOUD_JOBS), BuildConfig.CLOUD_MODEL)
+            fallbacks = ModelChain.parse(rc.getString(KEY_FALLBACKS).ifBlank { BuildConfig.CLOUD_FALLBACKS })
             build = BuildCfg.of(rc.getString(Routing.KEY_W_MODEL).ifBlank { routing.cloudModel }, rc.getLong(Routing.KEY_W_TOKENS), rc.getLong(Routing.KEY_W_REPAIR),
                 rc.getLong(Routing.KEY_W_CAP), rc.getLong(Routing.KEY_W_BYTES), routing.cloudModel, rc.getBoolean(Routing.KEY_W_SCHEMA))
             live = LiveCfg.of(rc.getBoolean(LiveCfg.KEY_ON), rc.getLong(LiveCfg.KEY_DEVICE_CAP), rc.getLong(LiveCfg.KEY_CLOUD_CAP),

@@ -31,6 +31,8 @@ android {
         buildConfigField("String", "FB_API_KEY", prop("firebase.apiKey"))
         buildConfigField("String", "LIVE_MODEL", prop("firebase.liveModel", "gemini-2.5-flash-native-audio-preview-12-2025"))
         buildConfigField("String", "CLOUD_MODEL", prop("firebase.cloudModel", "gemini-3.5-flash-lite"))
+        // Tried in order when the main model is over quota. Remote Config cloud_fallback_models overrides this.
+        buildConfigField("String", "CLOUD_FALLBACKS", prop("firebase.cloudFallbacks", "gemini-3.5-flash,gemini-4-neon,gemini-4-carbon,gemini-4-hydrogen,gemini-4-argon"))
     }
 
     // Release signing values come from local.properties only (git-ignored). Without them the
