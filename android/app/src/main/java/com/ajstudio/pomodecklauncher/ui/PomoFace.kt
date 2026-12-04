@@ -48,6 +48,14 @@ object FaceBackend {
  */
 @Composable
 fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boolean = false, live: Boolean = true) {
+    // With the graveyard look on, Pomo is the carved Kiroween tomato with the lantern inside.
+    val spooky by GraveyardTheme.on.collectAsState()
+    if (spooky) { SpookyPomoFace(mood, size, modifier, asking, live); return }
+    PlainPomoFace(mood, size, modifier, asking, live)
+}
+
+@Composable
+private fun PlainPomoFace(mood: Mood?, size: Dp, modifier: Modifier, asking: Boolean, live: Boolean) {
     val context = LocalContext.current
     val newRes = remember { FaceBackend.newFaceRes(context) }
     val view = remember {

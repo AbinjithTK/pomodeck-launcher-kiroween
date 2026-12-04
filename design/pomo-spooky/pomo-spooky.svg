@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Spooky Pomo, Kiroween. Editable vector: each group is a layer in Illustrator. 1024 x 1024 artboard. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="eyeGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#05EC8C" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#05EC8C" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="rimGlow" cx="50%" cy="100%" r="70%">
+      <stop offset="0.55" stop-color="#05EC8C" stop-opacity="0"/>
+      <stop offset="0.85" stop-color="#05EC8C" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#05EC8C" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#05EC8C" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#05EC8C" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fog" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#C3CCD6" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#C3CCD6" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="tomatoClip"><circle cx="512" cy="580" r="300"/></clipPath>
+  </defs>
+
+  <g id="Reference" opacity="0.5" display="none">
+    <image width="1024" height="1024" xlink:href="reference-ai.png"/>
+  </g>
+
+  <g id="Background">
+    <rect width="1024" height="1024" fill="#040507"/>
+    <circle cx="512" cy="580" r="430" fill="url(#halo)"/>
+  </g>
+
+  <g id="Fog_back">
+    <ellipse cx="300" cy="872" rx="230" ry="46" fill="url(#fog)"/>
+    <ellipse cx="760" cy="890" rx="210" ry="40" fill="url(#fog)"/>
+    <!-- Thin glowing ring on the ground under it: the lantern light. -->
+    <ellipse cx="512" cy="882" rx="250" ry="26" fill="none" stroke="#05EC8C" stroke-opacity="0.22" stroke-width="4"/>
+  </g>
+
+  <g id="Ghost_friend">
+    <!-- Hugs the tomato from the upper right. -->
+    <path d="M770 300
+             C770 236 806 196 850 196 C894 196 930 236 930 300
+             L930 418
+             Q930 436 914 428 Q900 418 888 432 Q876 446 862 432 Q850 418 836 432 Q822 446 808 432 Q796 420 784 430 Q770 438 770 420 Z" fill="#F4F5F7"/>
+    <ellipse cx="830" cy="292" rx="9" ry="12" fill="#1A1320"/>
+    <ellipse cx="872" cy="292" rx="9" ry="12" fill="#1A1320"/>
+    <path d="M838 322 q13 13 26 0" fill="none" stroke="#1A1320" stroke-width="6" stroke-linecap="round"/>
+    <ellipse cx="808" cy="318" rx="12" ry="6" fill="#FF8FA8" opacity="0.55"/>
+    <ellipse cx="894" cy="318" rx="12" ry="6" fill="#FF8FA8" opacity="0.55"/>
+    <!-- Its right arm waving. -->
+    <path d="M930 330 q30 -8 40 -36 q6 -16 -8 -18 q-10 0 -14 12 q-6 16 -18 20 z" fill="#F4F5F7"/>
+  </g>
+
+  <g id="Tomato">
+    <circle cx="512" cy="580" r="300" fill="#E00000"/>
+    <!-- Soft flat highlight and the green lantern light at the bottom edge. -->
+    <ellipse cx="410" cy="440" rx="70" ry="38" fill="#FF3B3B" opacity="0.45" transform="rotate(-28 410 440)"/>
+
+  </g>
+
+  <g id="Ghost_hand">
+    <!-- The ghost's little arm wrapped over the tomato's shoulder. -->
+    <path d="M774 340 C744 342 716 356 704 378 C696 394 712 404 726 396 C742 386 758 380 774 380 Z" fill="#F4F5F7"/>
+  </g>
+
+  <g id="Face">
+    <ellipse cx="420" cy="602" rx="78" ry="46" fill="url(#eyeGlow)"/>
+    <ellipse cx="604" cy="602" rx="78" ry="46" fill="url(#eyeGlow)"/>
+    <!-- Closed happy eyes, the same crescent as the original Pomo. -->
+    <path d="M370 590 q50 44 100 0 q-6 34 -50 36 q-36 0 -50 -36 z" fill="#060708"/>
+    <path d="M554 590 q50 44 100 0 q-6 34 -50 36 q-36 0 -50 -36 z" fill="#060708"/>
+    <!-- Cheeks and a small soft smile. -->
+    <ellipse cx="350" cy="668" rx="38" ry="20" fill="#FF7A92" opacity="0.55"/>
+    <ellipse cx="674" cy="668" rx="38" ry="20" fill="#FF7A92" opacity="0.55"/>
+    <path d="M476 676 q36 30 72 0 q-8 30 -36 32 q-28 -2 -36 -32 z" fill="#060708"/>
+    <path d="M494 694 q18 12 36 0 q-6 12 -18 12 q-12 0 -18 -12 z" fill="#FF5A6E"/>
+  </g>
+
+  <g id="Leaves">
+    <!-- Fresh star leaves, one tip curled up like a little wave. -->
+    <path d="M512 300
+             C470 296 410 302 352 330 C410 340 448 342 478 334
+             C452 372 436 410 432 452 C462 420 490 386 510 346
+             C530 386 556 420 590 448 C586 410 572 372 548 334
+             C580 342 620 340 676 326 C620 300 556 296 512 300 Z" fill="#00D4AA"/>
+    <path d="M352 330 c-26 -6 -44 -26 -36 -48 c6 -16 26 -16 30 -2" fill="none" stroke="#00D4AA" stroke-width="14" stroke-linecap="round"/>
+    <path d="M498 304 c-6 -46 4 -86 34 -116" fill="none" stroke="#00D4AA" stroke-width="22" stroke-linecap="round"/>
+    <path d="M512 306 C540 302 600 304 660 322" fill="none" stroke="#00B392" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+  </g>
+
+  <g id="Witch_hat">
+    <!-- Small, tilted, sitting between the leaves. -->
+    <g transform="rotate(-14 560 230)">
+      <ellipse cx="560" cy="262" rx="110" ry="24" fill="#141922"/>
+      <path d="M494 256 C510 200 534 132 600 92 C590 140 600 200 628 256 Z" fill="#141922"/>
+      <path d="M600 92 c18 -6 34 2 40 18" fill="none" stroke="#141922" stroke-width="12" stroke-linecap="round"/>
+      <path d="M500 240 C540 230 590 230 624 240 L628 256 C590 248 540 248 494 256 Z" fill="#00D4AA"/>
+      <circle cx="614" cy="244" r="7" fill="#05EC8C"/>
+    </g>
+  </g>
+
+  <g id="Fog_front">
+    <ellipse cx="512" cy="900" rx="320" ry="30" fill="url(#fog)"/>
+  </g>
+</svg>
