@@ -83,7 +83,7 @@ object ClockBlock {
     }
 
     /** The fallen clock tower (graveyard look) is drawn about 18% larger so the time reads clearly. */
-    const val TOWER_EXTRA_DP = 28
+    const val TOWER_EXTRA_DP = 52
 
     const val HIDE_LINE = "Clock hidden. You can bring it back in Deck, under Look."
     const val HIDE_DATE_LINE = "Date hidden. You can bring it back in Deck, under Look."

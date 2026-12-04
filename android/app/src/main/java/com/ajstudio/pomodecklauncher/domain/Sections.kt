@@ -16,8 +16,10 @@ object Sections {
     const val MIN_CAP = 4
     const val DEFAULT_CAP = 8
     const val MAX_CAP = 12
-    const val MAX_SECTIONS = 3
+    const val MAX_SECTIONS = 8
     const val MAX_NAME = 16
+    /** Where apps wait after their section is deleted. A normal name: it can be renamed or deleted like any other. */
+    const val UNSORTED = "Unsorted"
     val NAMES = listOf("Daily", "Work", "More")
 
     const val KEY = "home.sections"
@@ -50,22 +52,70 @@ object Sections {
         val out = ArrayList<Sec>()
         var left = count
         for (s in stored) {
-            if (left <= 0 || out.size >= MAX_SECTIONS) break
+            if (out.size >= MAX_SECTIONS) break
             val n = minOf(s.size.coerceIn(0, ROW), left)
-            if (n > 0) { out += Sec(cleanName(s.name, out.size), n); left -= n }
+            out += Sec(cleanName(s.name, out.size), n); left -= n
         }
-        // New apps join the last section until it is full, then start the next one.
-        if (left > 0 && out.isNotEmpty()) {
-            val last = out.last()
-            val add = minOf(ROW - last.size, left)
-            out[out.lastIndex] = last.copy(size = last.size + add); left -= add
+        // Apps that no section holds (new ones, or those of a deleted section) wait in an Unsorted row.
+        // They never join a section the person made. The very first time the rows are Daily, Work, More.
+        val first = stored.isEmpty()
+        if (left > 0 && !first) {
+            val last = out.lastOrNull()
+            if (last != null && last.name == UNSORTED && last.size < ROW) {
+                val add = minOf(ROW - last.size, left)
+                out[out.lastIndex] = last.copy(size = last.size + add); left -= add
+            }
         }
         while (left > 0 && out.size < MAX_SECTIONS) {
             val n = minOf(ROW, left)
-            out += Sec(nameAt(out.size), n); left -= n
+            out += Sec(if (first) nameAt(out.size) else UNSORTED, n); left -= n
         }
         return out
     }
+
+    /** A new empty section at the end, or null when the name is empty or there is no room for another row ([room] rows fit). */
+    fun create(secs: List<Sec>, raw: String, room: Int): List<Sec>? {
+        val name = trimName(raw)
+        if (name.isEmpty() || secs.size >= minOf(room, MAX_SECTIONS)) return null
+        return secs + Sec(name, 0)
+    }
+
+    /** Remove section [k]. Its apps go to the end of the placed apps (an Unsorted row), in the same order; none is lost. */
+    fun <T> delete(apps: List<T>, secs: List<Sec>, k: Int): Moved<T>? {
+        if (k !in secs.indices) return null
+        val total = secs.sumOf { it.size }
+        if (total > apps.size) return null
+        val s = startOf(secs, k)
+        val gone = apps.subList(s, s + secs[k].size)
+        val kept = apps.subList(0, total).filterIndexed { i, _ -> i < s || i >= s + secs[k].size }
+        val order = kept + gone + apps.drop(total)
+        return Moved(order, fit(secs.filterIndexed { i, _ -> i != k }, total))
+    }
+
+    /** Swap section [k] with its neighbour [dir] (-1 up, +1 down). The apps travel with their section. */
+    fun <T> move(apps: List<T>, secs: List<Sec>, k: Int, dir: Int): Moved<T>? = moveTo(apps, secs, k, k + dir)
+
+    /** Put section [from] at position [to]; the others keep their order. */
+    fun <T> moveTo(apps: List<T>, secs: List<Sec>, from: Int, to: Int): Moved<T>? {
+        val total = secs.sumOf { it.size }
+        if (from !in secs.indices || to !in secs.indices || from == to || total > apps.size) return null
+        val groups = secs.indices.map { apps.subList(startOf(secs, it), startOf(secs, it) + secs[it].size) }
+        val order = secs.indices.toMutableList().also { it.add(to, it.removeAt(from)) }
+        return Moved(order.flatMap { groups[it] } + apps.drop(total), order.map { secs[it] })
+    }
+
+    /** Several apps into section [to], one after the other. Apps not on page one are skipped. Null when nothing moved. */
+    fun <T> moveMany(apps: List<T>, secs: List<Sec>, picks: List<T>, to: Int): Moved<T>? {
+        var cur = Moved(apps, secs); var any = false
+        for (p in picks) {
+            val i = cur.apps.indexOf(p)
+            cur = moveToSection(cur.apps, cur.secs, i, to)?.also { any = true } ?: cur
+        }
+        return if (any) cur else null
+    }
+
+    private fun trimName(raw: String) =
+        raw.replace(Regex("[\\r\\n|:]+"), " ").replace(Regex("\\s+"), " ").trim().take(MAX_NAME).trim()
 
     fun cleanName(raw: String, index: Int): String {
         val n = raw.replace(Regex("[\\r\\n|:]+"), " ").replace(Regex("\\s+"), " ").trim().take(MAX_NAME).trim()
@@ -73,7 +123,7 @@ object Sections {
     }
 
     fun rename(secs: List<Sec>, index: Int, raw: String): List<Sec> =
-        if (index !in secs.indices) secs else secs.toMutableList().also { it[index] = it[index].copy(name = cleanName(raw, index)) }
+        if (index !in secs.indices || trimName(raw).isEmpty()) secs else secs.toMutableList().also { it[index] = it[index].copy(name = cleanName(raw, index)) }
 
     /** Saved form: "Daily:4|Work:4". Names cannot hold the two separators (cleanName removes them). */
     fun encode(secs: List<Sec>) = secs.joinToString("|") { "${it.name}:${it.size}" }
@@ -102,6 +152,7 @@ object Sections {
      */
     fun <T> moveToSection(apps: List<T>, secs: List<Sec>, index: Int, to: Int): Moved<T>? {
         val total = secs.sumOf { it.size }
+        if (index < 0) return null
         val from = placeOf(secs, index)?.first ?: return null
         if (to !in secs.indices || to == from || total > apps.size) return null
         val groups = secs.indices.map { k -> apps.subList(startOf(secs, k), startOf(secs, k) + secs[k].size).toMutableList() }
@@ -109,8 +160,17 @@ object Sections {
         if (groups[to].size >= ROW) groups[from].add(groups[to].removeAt(groups[to].lastIndex))
         groups[to].add(app)
         val names = secs.map { it.name }
-        val next = groups.indices.filter { groups[it].isNotEmpty() }.map { Sec(names[it], groups[it].size) }
-        return Moved(groups.filter { it.isNotEmpty() }.flatten() + apps.drop(total), next)
+        // An emptied section stays until the person deletes it.
+        val next = groups.indices.map { Sec(names[it], groups[it].size) }
+        return Moved(groups.flatten() + apps.drop(total), next)
+    }
+
+    /** The section whose header or row holds [y] (from the top of the first header), or null above the first or below the last. */
+    fun bandAt(secs: List<Sec>, y: Float, header: Float, cell: Float, gap: Float): Int? {
+        if (y < 0f || secs.isEmpty()) return null
+        val stride = header + cell + gap
+        val k = (y / stride).toInt()
+        return if (k in secs.indices && y - k * stride < header + cell) k else null
     }
 
     /** Where the section's row sits and where a point falls. All numbers in one unit. [y] is measured from the top of the first header. */
@@ -123,6 +183,7 @@ object Sections {
         if (strict && !inRow) return null
         val col = (x / cellW).toInt()
         if (col >= ROW || (strict && col >= secs[k].size)) return null
+        if (secs[k].size == 0) return if (strict) null else startOf(secs, k)
         return startOf(secs, k) + col.coerceAtMost(secs[k].size - 1)
     }
 

@@ -965,7 +965,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
         override fun removeLimit(app: AppRef): String? { store.removeLimit(app.pkg); return null }
         override fun look() = LookPrefs.from(store::meta)
         override fun setLook(look: LookPrefs): String? { look.toMap().forEach { (k, v) -> store.setMeta(k, v) }; afterChange(); return null }
-        override fun renameSection(number: Int, name: String) = h { renameSection(number - 1, name) }
+        override fun renameSection(number: Int, name: String) = hooks?.renameSection(number - 1, name) ?: PhoneOps.NOT_READY
+        override fun sections(): List<Pair<String, List<String>>>? = hooks?.sectionsInfo()
+        override fun createSection(name: String, apps: List<AppRef>): String? = hooks?.createSection(name, apps.map { it.pkg }) ?: PhoneOps.NOT_READY
+        override fun deleteSection(number: Int): String? = hooks?.deleteSection(number - 1) ?: PhoneOps.NOT_READY
+        override fun moveAppToSection(app: AppRef, number: Int): String? = hooks?.moveAppToSection(app.pkg, number - 1) ?: PhoneOps.NOT_READY
+        override fun reorderSection(number: Int, position: Int): String? = hooks?.moveSectionTo(number - 1, position - 1) ?: PhoneOps.NOT_READY
         override fun setSwitch(id: String, on: Boolean) = h { setSwitch(id, on) }
         override fun quietOn() = com.ajstudio.pomodecklauncher.domain.Quiet.active(com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta(com.ajstudio.pomodecklauncher.domain.Quiet.META_KEY)), System.currentTimeMillis())
         override fun setQuiet(on: Boolean): String? = if (quietOn() == on) null else h { quick(com.ajstudio.pomodecklauncher.domain.QuickId.QUIET) }

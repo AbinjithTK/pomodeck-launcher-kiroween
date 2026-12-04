@@ -170,6 +170,7 @@ data class DeckState(
 /** A line with an Undo button stays this long unless a touch elsewhere closes it first. */
 internal const val UNDO_LINE_MS = 10_000L
 private const val UNDO_LABEL_KEY = "layout.undo_label"
+private const val SEC_UNDO_KEY = "home.sections.undo"
 private const val FAV_SEEDED_KEY = "layout.fav_seeded"
         private const val BASE_KEY = "haunt.base"
 private const val APPS_CACHE_KEY = "apps.cache"
@@ -960,7 +961,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A drop or a button change in edit mode: show it now, save it, and keep the old arrangement for Undo. */
-    fun commitLayout(grid: List<AppEntry>, dock: List<AppEntry>, essentials: List<com.ajstudio.pomodecklauncher.data.Essential>) {
+    fun commitLayout(grid: List<AppEntry>, dock: List<AppEntry>, essentials: List<com.ajstudio.pomodecklauncher.data.Essential>, sectionUndo: String = "") {
         val s = _state.value
         val before = com.ajstudio.pomodecklauncher.data.Resolved(s.apps, s.dock, s.essentials, s.favMode)
         val label = com.ajstudio.pomodecklauncher.home.UndoLabel.of(
@@ -971,6 +972,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             layouts.commit(before, com.ajstudio.pomodecklauncher.data.Resolved(grid, dock, essentials, s.favMode))
             store.setMeta(UNDO_LABEL_KEY, label)
+            store.setMeta(SEC_UNDO_KEY, sectionUndo)
         }
     }
 
@@ -1031,9 +1033,91 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { store.setMeta(com.ajstudio.pomodecklauncher.domain.Sections.KEY, com.ajstudio.pomodecklauncher.domain.Sections.encode(secs)) }
     }
 
-    fun renameSection(index: Int, name: String) {
+    /** Shows why a section change did not happen, from the screen's own buttons. */
+    fun sectionTell(err: String?) {
+        if (err != null) say(err, Kind.NOTICE, listOf(SayButton("OK", SayAction.Dismiss)), mood = Mood.CALM, ttlMs = 5_000)
+    }
+
+    /** Rows that fit under the clock right now. Before the first measure, two. */
+    private fun sectionRoom() = caps?.rows ?: 2
+
+    /**
+     * Save a section change. [apps] is the new app order when it changed. The old sections are kept with the layout Undo,
+     * so the Undo bar takes the whole change back. Nothing here runs unless the person (or a confirmed agent action) asked.
+     */
+    private fun applySections(apps: List<AppEntry>?, secs: List<com.ajstudio.pomodecklauncher.domain.Sec>, label: String, note: String = "Done.") {
+        val s = _state.value
+        val changed = apps != null && apps != s.apps
+        val tag = (if (changed) "1" else "0") + ";" + com.ajstudio.pomodecklauncher.domain.Sections.encode(sectionsNow())
+        if (changed) commitLayout(apps!!, s.dock, s.essentials, tag)
+        else viewModelScope.launch(Dispatchers.IO) { store.setMeta(SEC_UNDO_KEY, tag) }
+        saveSections(secs)
+        _state.value = _state.value.copy(undoAvailable = true, undoLabel = label)
+        say(note, Kind.REACTION, listOf(SayButton("Undo", SayAction.UndoLayout)), mood = Mood.CALM, ttlMs = 6_000)
+    }
+
+    fun renameSection(index: Int, name: String): String? {
         val secs = sectionsNow()
-        if (index in secs.indices) saveSections(com.ajstudio.pomodecklauncher.domain.Sections.rename(secs, index, name))
+        if (index !in secs.indices) return "I can't find that section."
+        val next = com.ajstudio.pomodecklauncher.domain.Sections.rename(secs, index, name)
+        if (next == secs) return if (secs[index].name == name.trim()) null else "A section needs a name."
+        applySections(null, next, "Undo rename")
+        return null
+    }
+
+    /** A new section at the end, with [pkgs] moved into it when given. Null when it worked, else a short reason. */
+    fun createSection(name: String, pkgs: List<String> = emptyList()): String? {
+        val S = com.ajstudio.pomodecklauncher.domain.Sections
+        val s = _state.value
+        val secs = sectionsNow()
+        if (secs.isEmpty()) return "Sections are not showing on home."
+        var next = S.create(secs, name, sectionRoom()) ?: return if (name.isBlank()) "A section needs a name." else "There is no room for another section on this page."
+        var apps: List<AppEntry>? = null
+        if (pkgs.isNotEmpty()) S.moveMany(s.apps, next, s.apps.filter { it.component.packageName in pkgs }, next.lastIndex)?.let { apps = it.apps; next = it.secs }
+        applySections(apps, next, "Undo new section")
+        return null
+    }
+
+    /** Delete section [index]. Its apps stay on home, in an Unsorted row. Nothing is uninstalled. */
+    fun deleteSection(index: Int): String? {
+        val s = _state.value
+        val r = com.ajstudio.pomodecklauncher.domain.Sections.delete(s.apps, sectionsNow(), index) ?: return "I can't find that section."
+        applySections(r.apps, r.secs, "Undo delete section", "Section deleted. Its apps are in ${com.ajstudio.pomodecklauncher.domain.Sections.UNSORTED}.")
+        return null
+    }
+
+    /** Move section [index] up (-1) or down (1). */
+    fun moveSection(index: Int, dir: Int): String? = moveSectionTo(index, index + dir)
+
+    fun moveSectionTo(from: Int, to: Int): String? {
+        val s = _state.value
+        val r = com.ajstudio.pomodecklauncher.domain.Sections.moveTo(s.apps, sectionsNow(), from, to) ?: return "That section can't go there."
+        applySections(r.apps, r.secs, "Undo move section")
+        return null
+    }
+
+    /** A drag in edit mode ended over section [to]. */
+    fun dropOnSection(pkg: String, to: Int): String? = moveAppToSection(pkg, to)
+
+    fun moveAppToSection(pkg: String, to: Int): String? {
+        val s = _state.value
+        val secs = sectionsNow()
+        val i = s.apps.indexOfFirst { it.component.packageName == pkg }
+        if (i < 0) return "That app is not on the first page."
+        if (to !in secs.indices) return "I can't find that section."
+        val r = com.ajstudio.pomodecklauncher.domain.Sections.moveToSection(s.apps, secs, i, to) ?: return "That app is already there, or is not on the first page."
+        applySections(r.apps, r.secs, "Undo move to ${secs[to].name}")
+        return null
+    }
+
+    /** Names and app labels, for showing the person (and for the list tool). */
+    fun sectionsInfo(): List<Pair<String, List<String>>> {
+        val s = _state.value
+        val secs = sectionsNow()
+        return secs.mapIndexed { k, sec ->
+            val st = com.ajstudio.pomodecklauncher.domain.Sections.startOf(secs, k)
+            sec.name to s.apps.drop(st).take(sec.size).map { it.label }
+        }
     }
 
     private fun showSectionChoices(pkg: String) {
@@ -1048,14 +1132,24 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val secs = sectionsNow()
         val i = s.apps.indexOfFirst { it.component.packageName == pkg }
         val r = com.ajstudio.pomodecklauncher.domain.Sections.moveToSection(s.apps, secs, i, to) ?: return
-        saveSections(r.secs)
-        if (r.apps != s.apps) commitLayout(r.apps, s.dock, s.essentials)
+        applySections(r.apps, r.secs, "Undo move to ${secs[to].name}")
         say("Moved. To put it back, press Undo.", Kind.REACTION, listOf(SayButton("Undo", SayAction.UndoLayout)), mood = Mood.HAPPY, ttlMs = UNDO_LINE_MS)
     }
 
     fun undoLayout() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { layouts.undo() }
+            // A section change keeps the old sections beside the layout Undo, so one press takes both back.
+            val back = withContext(Dispatchers.IO) {
+                val tag = store.meta(SEC_UNDO_KEY).orEmpty()
+                if (tag.isEmpty()) { layouts.undo(); null } else {
+                    if (tag.startsWith("1")) layouts.undo()
+                    store.setMeta(SEC_UNDO_KEY, "")
+                    val enc = tag.substringAfter(';', "")
+                    store.setMeta(com.ajstudio.pomodecklauncher.domain.Sections.KEY, enc)
+                    com.ajstudio.pomodecklauncher.domain.Sections.decode(enc)
+                }
+            }
+            if (back != null) _state.value = _state.value.copy(sections = back)
             rebaseAfterRefresh = true
             refreshApps()
         }

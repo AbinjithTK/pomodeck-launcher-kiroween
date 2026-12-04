@@ -9,7 +9,7 @@ import com.ajstudio.pomodecklauncher.data.Layout
  */
 object Reorder {
     /** Slots on page 0 and on every later page. */
-    data class Caps(val first: Int, val rest: Int)
+    data class Caps(val first: Int, val rest: Int, val rows: Int = 3)
 
     fun <T> move(list: List<T>, from: Int, to: Int): List<T> {
         if (from !in list.indices) return list

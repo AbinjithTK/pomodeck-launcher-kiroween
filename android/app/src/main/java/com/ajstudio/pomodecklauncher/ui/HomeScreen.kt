@@ -128,6 +128,7 @@ fun HomeScreen(
     onHopDone: (Int) -> Unit = {},
     quick: QuickBridge? = null,
     onRenameSection: (Int, String) -> Unit = { _, _ -> },
+    sectionOps: com.ajstudio.pomodecklauncher.home.SectionOps? = null,
     onHideClock: (clock: Boolean) -> Unit = {},
     digest: DigestViewModel? = null,
     quickMenu: QuickMenuHost? = null,
@@ -271,7 +272,7 @@ fun HomeScreen(
                 bar = drawBar, addWidget = widgets::startAdd, onSettings = { edit.done(); onOpenDeck() },
                 widgetUndo = widgets.undos.lastOrNull()?.let { com.ajstudio.pomodecklauncher.widget.WidgetLayout.undoLabel(it) },
                 coach = if (widgets.coach) "Hold an app to move it. Tap Add a widget to draw one." else null, onCoach = widgets::coachDone,
-                startPage = userPage,
+                startPage = userPage, onRenameSection = onRenameSection, sectionOps = sectionOps,
             )
         } else Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
@@ -335,7 +336,6 @@ fun HomeScreen(
                             val stride = com.ajstudio.pomodecklauncher.home.SectionHeaderH + cell + com.ajstudio.pomodecklauncher.home.SectionGap
                             if (secs != null) {
                                 secs.forEachIndexed { k, s -> SectionHeader(s.name, Modifier.offset(y = top + stride * k)) }
-                                if (secs.isNotEmpty()) AllAppsButton(Modifier.offset(y = top + stride * (secs.size - 1) + com.ajstudio.pomodecklauncher.home.SectionHeaderH + cell + 4.dp)) { searching = true }
                             }
                             val start = Reorder.pageStart(page, caps)
                             val pkgs = items.map { it.component.packageName }
@@ -347,7 +347,8 @@ fun HomeScreen(
                                 androidx.compose.runtime.key(app.key) {
                                     val pkg = app.component.packageName
                                     val haunted = pkg in state.haunted
-                                    val hop = state.hop?.takeIf { secs == null &&  it.pkg == pkg && it.from - start in pkgs.indices && it.to - start in pkgs.indices }
+                                    val hop = state.hop?.takeIf { it.pkg == pkg && it.from - start in pkgs.indices && it.to - start in pkgs.indices &&
+                                        (secs == null || (listOf(it.from) + it.peeks + it.to).all { s -> com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secs, s - start) != null }) }
                                     val running = hop != null
                                     val place = secs?.let { com.ajstudio.pomodecklauncher.domain.Sections.placeOf(it, i) }
                                     val slotCol = place?.second ?: (i % cols)
@@ -369,7 +370,10 @@ fun HomeScreen(
                                         } else if (haunted) {
                                             val trip = hop?.let {
                                                 val stops = listOf(it.from) + it.peeks + it.to
-                                                GhostTrip(it.id, stops.map { s -> (s - start) % cols to (s - start) / cols }, hopCell, cell, it.fresh, it.peeks.size, cols)
+                                                // Page one in Sections: columns and rows come from the sections, one row step is a section step.
+                                                if (secs != null) GhostTrip(it.id, stops.map { s -> com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secs, s - start)!!.let { p -> p.second to p.first } },
+                                                    sectionCellW, stride, it.fresh, it.peeks.size, com.ajstudio.pomodecklauncher.domain.Sections.ROW)
+                                                else GhostTrip(it.id, stops.map { s -> (s - start) % cols to (s - start) / cols }, hopCell, cell, it.fresh, it.peeks.size, cols)
                                             }
                                             HauntedTile(app, avatar = true, original = state.look.icons == IconStyle.ORIGINAL, still = still,
                                                 onTap = { onTapHaunted(app) },

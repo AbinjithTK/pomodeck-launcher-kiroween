@@ -23,6 +23,13 @@ interface PhoneOps {
     fun look(): LookPrefs = LookPrefs()
     fun setLook(look: LookPrefs): String? = NOT_READY
     fun renameSection(number: Int, name: String): String? = NOT_READY
+    /** Section names with the apps in each, for showing on the phone. Null when home is not open. */
+    fun sections(): List<Pair<String, List<String>>>? = null
+    fun createSection(name: String, apps: List<AppRef>): String? = NOT_READY
+    fun deleteSection(number: Int): String? = NOT_READY
+    fun moveAppToSection(app: AppRef, number: Int): String? = NOT_READY
+    /** Both numbers count from 1. */
+    fun reorderSection(number: Int, position: Int): String? = NOT_READY
     fun switchOn(id: String): Boolean = false
     fun setSwitch(id: String, on: Boolean): String? = NOT_READY
     fun quietOn(): Boolean = false
@@ -58,7 +65,12 @@ interface HomeHooks {
     fun haunt(pkg: String, on: Boolean)
     fun stopHaunting()
     /** [index] counts from 0. */
-    fun renameSection(index: Int, name: String)
+    fun renameSection(index: Int, name: String): String? = PhoneOps.NOT_READY
+    fun sectionsInfo(): List<Pair<String, List<String>>> = emptyList()
+    fun createSection(name: String, pkgs: List<String>): String? = PhoneOps.NOT_READY
+    fun deleteSection(index: Int): String? = PhoneOps.NOT_READY
+    fun moveAppToSection(pkg: String, index: Int): String? = PhoneOps.NOT_READY
+    fun moveSectionTo(from: Int, to: Int): String? = PhoneOps.NOT_READY
     fun setSwitch(id: String, on: Boolean)
     fun quick(id: com.ajstudio.pomodecklauncher.domain.QuickId)
     fun openSettings(section: String, sub: String?)

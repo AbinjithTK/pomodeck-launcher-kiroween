@@ -125,7 +125,12 @@ class MainActivity : ComponentActivity() {
                     override fun reload() = ui { vm.reloadFromStore() }
                     override fun haunt(pkg: String, on: Boolean) = ui { vm.hauntFromUsage(pkg, on) }
                     override fun stopHaunting() = ui { vm.turnOffHaunting() }
-                    override fun renameSection(index: Int, name: String) = ui { vm.renameSection(index, name) }
+                    override fun renameSection(index: Int, name: String) = vm.renameSection(index, name)
+                    override fun sectionsInfo() = vm.sectionsInfo()
+                    override fun createSection(name: String, pkgs: List<String>) = vm.createSection(name, pkgs)
+                    override fun deleteSection(index: Int) = vm.deleteSection(index)
+                    override fun moveAppToSection(pkg: String, index: Int) = vm.moveAppToSection(pkg, index)
+                    override fun moveSectionTo(from: Int, to: Int) = vm.moveSectionTo(from, to)
                     override fun setSwitch(id: String, on: Boolean) = ui {
                         when (id) {
                             "read_aloud" -> vm.setSpeak(on)
@@ -199,7 +204,10 @@ class MainActivity : ComponentActivity() {
                 onStopTalk = { vm.stopLive(com.ajstudio.pomodecklauncher.domain.StopReason.USER_TAP) },
                 onGraveChanged = vm::refreshApps,
                 edit = remember { com.ajstudio.pomodecklauncher.home.EditActions(start = { vm.setEditing(true) }, commit = vm::commitLayout, undo = vm::undoLayout, done = { vm.setEditing(false) }, caps = vm::setCaps) },
-                onRenameSection = vm::renameSection,
+                onRenameSection = { i, n -> vm.sectionTell(vm.renameSection(i, n)) },
+                sectionOps = remember { com.ajstudio.pomodecklauncher.home.SectionOps(
+                    create = { vm.sectionTell(vm.createSection(it)) }, delete = { vm.sectionTell(vm.deleteSection(it)) },
+                    move = { i, d -> vm.sectionTell(vm.moveSection(i, d)) }, drop = { p, k -> vm.sectionTell(vm.dropOnSection(p, k)) }) },
             )
             com.ajstudio.pomodecklauncher.ui.GhostTourScreen(obVm)
             if (deckOpen) androidx.compose.runtime.key(settingsOpens) { SettingsScreen(vm, limitsVm, digestVm, onOpenInsight = { insightOpen = true }, onClose = { deckOpen = false; settingsStart = null }, start = settingsStart) }

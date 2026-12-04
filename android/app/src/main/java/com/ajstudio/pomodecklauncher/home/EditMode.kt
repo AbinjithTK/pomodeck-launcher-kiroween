@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -100,7 +101,7 @@ val HomeCell = 108.dp
 /** Sections layout: the small name above a row, the clear gap between sections, and the room kept for All apps. */
 val SectionHeaderH = 40.dp
 val SectionGap = 36.dp
-val SectionFooterH = 44.dp
+val SectionFooterH = 48.dp
 /** Space kept free under the last row: page dots in normal mode, Undo and Done in edit mode. */
 val HomeReserve = 56.dp
 /** One dock place: the plate and its name. Normal and edit mode use the same size, so nothing moves. */
@@ -126,7 +127,7 @@ fun homeCaps(maxHeight: Dp, cols: Int, look: com.ajstudio.pomodecklauncher.domai
     if (!sectionsOn(look, favMode)) return base
     val avail = (maxHeight - HomeReserve - clock).value
     val fit = com.ajstudio.pomodecklauncher.domain.Sections.fitting(avail, SectionHeaderH.value, HomeCell.value, SectionGap.value, SectionFooterH.value)
-    return base.copy(first = com.ajstudio.pomodecklauncher.domain.Sections.cap(look.sectionCap, fit))
+    return base.copy(first = com.ajstudio.pomodecklauncher.domain.Sections.cap(look.sectionCap, fit), rows = fit)
 }
 
 private fun label(id: String) = when (id) { Essential.SEARCH -> "Search"; Essential.ASK -> "Ask Pomo"; else -> "Settings" }
@@ -178,6 +179,15 @@ class LiftBridge {
     fun drop() { onDrop?.invoke(); app = null }
 }
 
+/** What edit mode can do to sections. Each one is saved with the layout Undo by the view model. */
+class SectionOps(
+    val create: (String) -> Unit, val delete: (Int) -> Unit,
+    /** Section index and -1 (up) or 1 (down). */
+    val move: (Int, Int) -> Unit,
+    /** Package of the dragged app, section index. */
+    val drop: (String, Int) -> Unit,
+)
+
 /** A dropped icon gliding from where the finger let go [from] to its place [to]. */
 private data class Landing(val app: AppEntry, val fromDock: Boolean, val from: Offset, val to: Offset, val id: Long)
 
@@ -226,6 +236,7 @@ fun EditHome(
     coach: String? = null, onCoach: () -> Unit = {},
     startPage: Int = 0,
     onRenameSection: (Int, String) -> Unit = { _, _ -> },
+    sectionOps: SectionOps? = null,
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -255,6 +266,9 @@ fun EditHome(
     val secsNow = if (sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.fit(state.sections, minOf(caps.first, grid.size)) else emptyList()
     val secsRef by rememberUpdatedState(secsNow)
     var renaming by remember { mutableStateOf<Int?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    // The section an icon is being dragged over (it lights up), or -1.
+    var hoverSec by remember { mutableIntStateOf(-1) }
     val pager = rememberPagerState { pagesNow.size + extraPages }
     val appPagesNow by rememberUpdatedState(pagesNow.size)
     LaunchedEffect(goTo) { if (goTo != null) { val to = appPagesNow + goTo; if (still) pager.scrollToPage(to) else pager.animateScrollToPage(to); onWent() } }
@@ -312,8 +326,18 @@ fun EditHome(
             }
             is Held.Icon -> {
                 hoverDock = dockRects.entries.firstOrNull { local(it.value).contains(p) }?.key ?: -1
+                hoverSec = -1
+                val curSec = if (!h.fromDock && pageNow == 0 && sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secsRef, gridNow.indexOf(h.app))?.first else null
+                if (curSec != null && sectionOps != null && hoverDock < 0 && local(pagerRect).contains(p)) {
+                    val r = local(pagerRect)
+                    val k = com.ajstudio.pomodecklauncher.domain.Sections.bandAt(secsRef, p.y - r.top - with(density) { clockH.toPx() },
+                        with(density) { SectionHeaderH.toPx() }, with(density) { HomeCell.toPx() }, with(density) { SectionGap.toPx() })
+                    if (k != null && k != curSec) { hoverSec = k; return }
+                }
                 if (!h.fromDock && hoverDock < 0 && local(pagerRect).contains(p)) {
                     val (page, s) = gridSlot(p) ?: return
+                    // Inside Sections an app only changes section by being dropped on one, never by sliding across.
+                    if (curSec != null && com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secsRef, s)?.first.let { it != null && it != curSec }) return
                     val cur = gridNow.indexOf(h.app)
                     val target = Reorder.indexFor(page, s, capsNow, gridNow.size)
                     if (cur >= 0 && target != cur) grid = Reorder.move(gridNow, cur, target)
@@ -345,6 +369,14 @@ fun EditHome(
 
     fun drop() {
         val h = held
+        if (h is Held.Icon && hoverSec >= 0 && sectionOps != null) {
+            val k = hoverSec
+            landing = Landing(h.app, false, pos, pos, System.nanoTime())
+            held = null; hoverDock = -1; edgeZone = 0; hoverSec = -1
+            grid = orig.apps
+            sectionOps.drop(h.app.component.packageName, k)
+            return
+        }
         var a = Reorder.Arrangement(gridNow, dockNow)
         if (h is Held.Icon) {
             if (h.fromDock) {
@@ -398,6 +430,7 @@ fun EditHome(
         }
     }
 
+    if (creating) com.ajstudio.pomodecklauncher.ui.RenameSectionDialog("", { sectionOps?.create?.invoke(it); creating = false }, { creating = false }, "New section")
     renaming?.let { k -> secsNow.getOrNull(k)?.let { s ->
         com.ajstudio.pomodecklauncher.ui.RenameSectionDialog(s.name, { onRenameSection(k, it); renaming = null }, { renaming = null })
     } }
@@ -449,7 +482,19 @@ fun EditHome(
                         val secs = if (page == 0 && sectionsMode) secsNow else null
                         val cellP = if (secs != null) sectionCellW else cellW
                         val stride = SectionHeaderH + HomeCell + SectionGap
-                        secs?.forEachIndexed { k, s -> com.ajstudio.pomodecklauncher.ui.SectionHeader(s.name, Modifier.offset(y = top + stride * k)) { renaming = k } }
+                        secs?.forEachIndexed { k, s ->
+                            val hot = hoverSec == k
+                            // The section an app is dragged over opens up: a soft green frame and a slight grow.
+                            val grow by animateFloatAsState(if (hot) 1.03f else 1f, if (still) snap() else tween(160), label = "secGrow")
+                            Box(Modifier.offset(y = top + stride * k).fillMaxWidth().height(SectionHeaderH + HomeCell).graphicsLayer { scaleX = grow; scaleY = grow }
+                                .then(if (hot) Modifier.background(Green.copy(alpha = 0.08f), RoundedCornerShape(16.dp)).border(1.5.dp, Green.copy(alpha = 0.7f), RoundedCornerShape(16.dp)) else Modifier)) {
+                                if (s.size == 0) Text("Drop apps here", style = PomoText.Small, color = TextMuted, modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 40.dp))
+                            }
+                            com.ajstudio.pomodecklauncher.ui.SectionHeader(s.name, Modifier.offset(y = top + stride * k), hot = hot, onClick = { renaming = k },
+                                menu = if (sectionOps == null) null else com.ajstudio.pomodecklauncher.ui.SectionMenu(
+                                    rename = { renaming = k }, delete = { sectionOps.delete(k) }, up = { sectionOps.move(k, -1) }, down = { sectionOps.move(k, 1) },
+                                    canUp = k > 0, canDown = k < secs.lastIndex))
+                        }
                         items.forEachIndexed { i, app ->
                             androidx.compose.runtime.key(app.key) {
                                 val place = secs?.let { com.ajstudio.pomodecklauncher.domain.Sections.placeOf(it, i) }
@@ -475,25 +520,16 @@ fun EditHome(
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Bg.copy(alpha = 0.85f)), horizontalAlignment = Alignment.CenterHorizontally) {
                     PageDots(pagesNow.size + extraPages, pager.currentPage)
                     if (bar != null) bar() else Row(Modifier.height(52.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                        val can = state.undoAvailable || widgetUndo != null
-                        Text(
-                            widgetUndo ?: if (can) state.undoLabel else com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC, style = PomoText.Body, color = if (can) TextMain else TextMuted,
-                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.graphicsLayer { alpha = if (can) 1f else 0.5f }
-                                .background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Separator, RoundedCornerShape(99.dp))
-                                .then(if (can) Modifier.clickable { onUndo() } else Modifier)
-                                .padding(horizontal = 12.dp, vertical = 13.dp).weight(1f, fill = false),
-                        )
                         if (addWidget != null) Text(
                             "Add a widget", style = PomoText.Body, color = Green, maxLines = 1,
                             modifier = Modifier.background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Green, RoundedCornerShape(99.dp))
                                 .clickable { addWidget() }.padding(horizontal = 12.dp, vertical = 13.dp),
                         )
-                        // Settings is always one long-press away, even with Pomo hidden.
-                        if (onSettings != null) Text(
-                            "Settings", style = PomoText.Body, color = TextMain, maxLines = 1,
-                            modifier = Modifier.background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Separator, RoundedCornerShape(99.dp))
-                                .clickable { onSettings() }.padding(horizontal = 12.dp, vertical = 13.dp),
+                        // Settings stays in Pomo's hold menu and in search. Undo shows as a short line after a change.
+                        if (sectionOps != null && sectionsMode) Text(
+                            "New section", style = PomoText.Body, color = Green, maxLines = 1,
+                            modifier = Modifier.background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Green, RoundedCornerShape(99.dp))
+                                .clickable { creating = true }.padding(horizontal = 12.dp, vertical = 13.dp),
                         )
                         Text(
                             "Done", style = PomoText.BodyStrong, color = Bg,

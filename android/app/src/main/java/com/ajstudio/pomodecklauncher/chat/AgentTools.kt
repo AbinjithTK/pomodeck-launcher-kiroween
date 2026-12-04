@@ -96,9 +96,36 @@ object AgentTools {
                 if (next == null) said("I can't change that.", c, false) else outcome(e.phone.setLook(next), "Done.", c)
             }),
         Fn("rename_section", "Rename a section on the first page. Sections are numbered from 1.", listOf(Param("number", "Section number, from 1"), Param("name", "The new name")), true, "Rename",
-            check = { _, a -> if (a.v("number").toIntOrNull()?.let { it in 1..6 } != true) "Which section? Give a number from 1 to 6." else if (a.s("name", 24) == null) "What should it be called?" else null },
+            check = { _, a -> if (a.v("number").toIntOrNull()?.let { it in 1..8 } != true) "Which section? Give a number from 1 to 8." else if (a.s("name", 24) == null) "What should it be called?" else null },
             title = { _, a -> "Rename section ${a.v("number")}" to a.s("name", 24).orEmpty() },
             act = { e, a, c -> outcome(e.phone.renameSection(a.v("number").toInt(), a.s("name", 24)!!), "Renamed.", c) }),
+        Fn("list_sections", "Show the person their home sections and the apps in each. You are told only how many sections there are.", emptyList(), false,
+            cloud = { e, _, _ -> val l = e.phone.sections(); if (l == null) CloudResult("not_available") else CloudResult("shown_to_user", l.size) },
+            act = { e, _, c ->
+                val l = e.phone.sections()
+                if (l == null) said(PhoneOps.NOT_READY, c, false)
+                else ToolResult("Your sections", Cards.note(if (l.isEmpty()) "Home has no sections." else l.mapIndexed { i, s -> "${i + 1}. ${s.first}: ${s.second.joinToString(", ").ifEmpty { "empty" }}" }.joinToString("\n"), c))
+            }),
+        Fn("create_section", "Make a new section on the first page, with the apps the person named in it if they named any. Apps stay on home and are never uninstalled.",
+            listOf(Param("name", "The section name"), Param("apps", "App names, separated by commas, to put in it", required = false)), true, "Create",
+            check = { _, a -> if (a.s("name", 24) == null) "What should the section be called?" else null },
+            title = { _, a -> "New section ${a.s("name", 24).orEmpty()}" to (a.s("apps", 200)?.let { "With $it. " }.orEmpty() + "You can undo it.") },
+            act = { e, a, c ->
+                val found = a.s("apps", 200)?.split(",")?.mapNotNull { AppMatch.find(e.apps(), it) }.orEmpty().distinct()
+                outcome(e.phone.createSection(a.s("name", 24)!!, found), "Section ${a.s("name", 24)} is ready.", c)
+            }),
+        Fn("delete_section", "Delete a section. Its apps stay on home in an Unsorted row. Nothing is uninstalled. Sections are numbered from 1.", listOf(Param("number", "Section number, from 1")), true, "Delete",
+            check = { _, a -> if (a.v("number").toIntOrNull()?.let { it in 1..8 } != true) "Which section? Give a number from 1 to 8." else null },
+            title = { _, a -> "Delete section ${a.v("number")}" to "Its apps stay on home and nothing is uninstalled. You can undo it." },
+            act = { e, a, c -> outcome(e.phone.deleteSection(a.v("number").toInt()), "The section is gone. Its apps are still on home.", c) }),
+        Fn("move_app_to_section", "Put an app into a section on the first page. Sections are numbered from 1.", listOf(Param("app", APP_P), Param("number", "Section number, from 1")), true, "Move",
+            check = { e, a -> noApp(e, a) ?: if (a.v("number").toIntOrNull()?.let { it in 1..8 } != true) "Which section? Give a number from 1 to 8." else null },
+            title = { e, a -> "Move ${app(e, a)!!.label} to section ${a.v("number")}" to "You can undo it." },
+            act = { e, a, c -> val x = app(e, a)!!; outcome(e.phone.moveAppToSection(x, a.v("number").toInt()), "${x.label} moved.", c) }),
+        Fn("reorder_sections", "Move a section to a new place in the list. Both numbers count from 1. Its apps go with it.", listOf(Param("number", "Section number now, from 1"), Param("position", "The place it should take, from 1")), true, "Move",
+            check = { _, a -> if (a.v("number").toIntOrNull()?.let { it in 1..8 } != true || a.v("position").toIntOrNull()?.let { it in 1..8 } != true) "Give the section number and the new place, from 1 to 8." else null },
+            title = { _, a -> "Move section ${a.v("number")} to place ${a.v("position")}" to "You can undo it." },
+            act = { e, a, c -> outcome(e.phone.reorderSection(a.v("number").toInt(), a.v("position").toInt()), "Sections reordered.", c) }),
     )
 
     private val switchTools = listOf(

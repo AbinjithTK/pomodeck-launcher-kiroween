@@ -20,7 +20,7 @@ class AgentToolsTest {
 
     private val mustExist = listOf(
         "open_app", "move_app", "hide_app", "unhide_app", "haunt_app", "unhaunt_app", "stop_all_haunting", "set_limit", "remove_limit", "list_limits",
-        "usage_summary", "set_home_look", "set_clock_or_date", "rename_section", "set_switch", "open_settings", "show_notification_summary",
+        "usage_summary", "set_home_look", "set_clock_or_date", "rename_section", "list_sections", "create_section", "delete_section", "move_app_to_section", "reorder_sections", "set_switch", "open_settings", "show_notification_summary",
         "make_widget", "list_widgets", "put_widget_on_home", "remove_widget", "list_connections", "list_store", "add_connection",
         "timer", "alarm", "call", "note", "set_goal", "remember", "forget", "open_settings", "talk_to_pomo", "focus_round", "quiet_mode", "start_task", "search",
     )
@@ -46,12 +46,12 @@ class AgentToolsTest {
 
     @Test fun `everything that changes the phone asks first and everything that only shows or opens does not`() {
         val mutating = listOf("move_app", "hide_app", "unhide_app", "haunt_app", "unhaunt_app", "stop_all_haunting", "set_limit", "remove_limit",
-            "set_home_look", "set_clock_or_date", "rename_section", "set_switch", "quiet_mode", "focus_round", "talk_to_pomo",
+            "set_home_look", "set_clock_or_date", "rename_section", "create_section", "delete_section", "move_app_to_section", "reorder_sections", "set_switch", "quiet_mode", "focus_round", "talk_to_pomo",
             "put_widget_on_home", "remove_widget", "start_task", "remember", "forget", "note", "set_goal", "alarm", "call")
         for (n in mutating) assertTrue("$n must need Confirm", byName.getValue(n).needsConfirm)
         // A PomoDeck timer starts at once: it changes nothing else and is cancelled from its own notification.
         val showing = listOf("timer", "open_app", "usage_summary", "usage_week", "list_limits", "list_widgets", "list_connections", "list_store", "open_settings",
-            "show_notification_summary", "add_connection", "make_widget", "search")
+            "show_notification_summary", "add_connection", "make_widget", "search", "list_sections")
         for (n in showing) assertFalse("$n opens or shows only", byName.getValue(n).needsConfirm)
         // Anything not listed above is a new tool nobody classified.
         assertEquals(reg.tools.map { it.name }.toSet(), (mutating + showing).toSet())
@@ -102,6 +102,20 @@ class AgentToolsTest {
         val (t3, d3) = byName.getValue("set_switch").confirmText(env, mapOf("setting" to "notification_summary", "on" to "on"))
         assertEquals("Turn summarise notifications on", t3)
         assertTrue(d3.contains("notification access"))
+    }
+
+    @Test fun `section tools check their input and say what they will do`() {
+        val env = StubEnv()
+        assertNotNull(reg.validate(env, ToolCall("create_section", emptyMap())))
+        assertNull(reg.validate(env, ToolCall("create_section", mapOf("name" to "Play"))))
+        assertEquals("New section Play", byName.getValue("create_section").confirmText(env, mapOf("name" to "Play")).first)
+        assertNotNull(reg.validate(env, ToolCall("delete_section", mapOf("number" to "0"))))
+        assertNull(reg.validate(env, ToolCall("delete_section", mapOf("number" to "2"))))
+        assertTrue(byName.getValue("delete_section").confirmText(env, mapOf("number" to "2")).second.contains("nothing is uninstalled"))
+        assertNotNull(reg.validate(env, ToolCall("reorder_sections", mapOf("number" to "1"))))
+        assertNull(reg.validate(env, ToolCall("reorder_sections", mapOf("number" to "1", "position" to "3"))))
+        assertNotNull(reg.validate(env, ToolCall("move_app_to_section", mapOf("app" to "zzzz", "number" to "1"))))
+        assertTrue(byName.getValue("list_sections").needsConfirm.not())
     }
 
     @Test fun `connections and the store never take a key`() {
