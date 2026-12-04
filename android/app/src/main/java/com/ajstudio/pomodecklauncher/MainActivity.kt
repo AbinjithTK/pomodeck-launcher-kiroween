@@ -82,6 +82,9 @@ class MainActivity : ComponentActivity() {
             var insightOpen by remember { mutableStateOf(false) }
             var pause by remember { mutableStateOf<Pair<com.ajstudio.pomodecklauncher.data.AppEntry, com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Pause>?>(null) }
             var focusOpen by remember { mutableStateOf(false) }
+            // A timer started from chat, a widget or a task shows on the clock tower at once.
+            val timers by com.ajstudio.pomodecklauncher.focus.PomoTimers.all.collectAsStateWithLifecycle()
+            androidx.compose.runtime.LaunchedEffect(timers) { vm.refreshQuickMenu() }
             var focusHold by remember { mutableStateOf<com.ajstudio.pomodecklauncher.data.AppEntry?>(null) }
             androidx.compose.runtime.DisposableEffect(Unit) {
                 vm.onOpenFocus = { focusOpen = true }

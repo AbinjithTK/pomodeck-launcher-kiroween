@@ -204,7 +204,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
     }
 
     private suspend fun showThread(id: Long) {
-        val (msgs, cloud, threads) = withContext(Dispatchers.IO) { Triple(store.messages(id), store.meta(cloudKey(id)) == "1", store.threads()) }
+        // The cloud is the fallback by default when the phone has no model; a chat where it was switched off stays off.
+        val (msgs, cloud, threads) = withContext(Dispatchers.IO) { Triple(store.messages(id), store.meta(cloudKey(id)) != "0", store.threads()) }
         _ui.value = ChatUi(threads = threads, threadId = id, messages = msgs.map(::toUi), cloudOn = cloud)
     }
 
@@ -659,10 +660,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
             return when (val p = ToolJson.parse(reply.text, registry)) {
                 is ToolJson.Parsed.Ok -> step(tid, p.call, chip)
                 is ToolJson.Parsed.Say -> post(tid, "pomo", p.text, Cards.chipOnly(chip))
-                is ToolJson.Parsed.Bad -> post(tid, "pomo", HINT, Cards.chipOnly(chip))
+                // The small model could not shape an answer: the cloud agent tries, rather than a canned hint.
+                is ToolJson.Parsed.Bad -> if (_ui.value.cloudOn && HybridAi.configured) cloud(tid, text, prev) else post(tid, "pomo", HINT, Cards.chipOnly(chip))
             }
         }
-        if (!reply.unavailable) return post(tid, "pomo", reply.error, Cards.chipOnly(LOCAL_CHIP))
+        // The phone's model is busy or failed: the cloud answers when allowed, instead of an error line.
+        if (!reply.unavailable) return if (_ui.value.cloudOn && HybridAi.configured) cloud(tid, text, prev) else post(tid, "pomo", reply.error, Cards.chipOnly(LOCAL_CHIP))
         // No on-device model. Lane 3 only when this chat allows it; otherwise ask about this one question.
         if (_ui.value.cloudOn) return cloud(tid, text, prev)
         post(tid, "pomo", Warm.ASK_CLOUD, Cards.consent(text, "Sends your message and your goal text to the cloud." +

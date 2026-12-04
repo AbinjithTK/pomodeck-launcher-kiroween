@@ -315,7 +315,8 @@ fun PomoLayer(
         if (open > 0.01f && (shownSay != null || shownAsk || shownQuick)) {
             val listMax = (maxHeight * 0.5f).coerceAtLeast(240.dp) // tall enough for a confirm card with the keyboard open
             val maxBubble = with(density) { (maxWidth - face - 28.dp).toPx() }
-            val bubbleW = minOf(maxBubble, with(density) { 290.dp.toPx() })
+            // A chat needs room to read: the ask bubble is as wide as the screen allows beside Pomo; a one-line say stays compact.
+            val bubbleW = minOf(maxBubble, with(density) { (if (shownQuick) 340.dp else 290.dp).toPx() })
             var bubbleH by remember { mutableIntStateOf(0) }
             val faceCy = y + facePx / 2
             val top = (faceCy - bubbleH * 0.7f).coerceIn(0f, (with(density) { maxHeight.toPx() } - bubbleH).coerceAtLeast(0f))
@@ -342,7 +343,8 @@ fun PomoLayer(
                 }
                 Column(
                     Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(22.dp))
-                        .background(BubbleBg, RoundedCornerShape(22.dp)).border(1.dp, Color(0xFF232A36), RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 14.dp),
+                        .background(BubbleBg, RoundedCornerShape(22.dp)).border(1.dp, Color(0xFF232A36), RoundedCornerShape(22.dp))
+                        .padding(horizontal = if (shownQuick) 18.dp else 16.dp, vertical = if (shownQuick) 16.dp else 14.dp),
                 ) {
                     if (shownQuick && quick != null) QuickInside(quick, listMax, still) { typeTick++ }
                     else if (shownAsk) AskInside(askText, { askText = it }, onSubmit, onDismiss)
@@ -593,42 +595,91 @@ private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, st
     LaunchedEffect(text) { if (text.isNotEmpty()) onTyping() }
     fun go(t: String) { val v = t.trim(); if (v.isNotEmpty() && !s.busy) { text = ""; q.send(v) } }
 
-    if (s.turns.isEmpty()) Text("What do you need?", style = PomoText.BodyStrong, color = BubbleText)
-    else Column(
-        Modifier.fillMaxWidth().heightIn(max = listMax).verticalScroll(scroll),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        s.turns.forEachIndexed { i, t ->
-            Text(
-                t.question, style = PomoText.Small.copy(fontWeight = FontWeight.SemiBold), color = BubbleMuted, maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
-            val a = t.answer
-            if (a == null) Text("Thinking...", style = PomoText.Body, color = BubbleMuted)
-            else QuickAnswerView(t.id, a, q, latest = i == s.turns.lastIndex, still = still)
+    // A small header row: who you are talking to, Full chat once there is a talk, and a close button. No fixed question, no canned chips.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Pomo", style = PomoText.Small.copy(fontWeight = FontWeight.SemiBold), color = Green, modifier = Modifier.weight(1f))
+        if (s.turns.isNotEmpty() && !s.busy) Text("Full chat", style = PomoText.Small, color = BubbleMuted,
+            modifier = Modifier.clip(RoundedCornerShape(99.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) { q.openFull() }.padding(horizontal = 10.dp, vertical = 10.dp))
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button) { q.close() }
+                .semantics { contentDescription = "Close" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(12.dp)) {
+                val w = 1.8.dp.toPx()
+                drawLine(BubbleMuted, androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset(size.width, size.height), w, androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(BubbleMuted, androidx.compose.ui.geometry.Offset(size.width, 0f), androidx.compose.ui.geometry.Offset(0f, size.height), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            }
         }
     }
-    Box(
-        Modifier.fillMaxWidth().padding(top = 10.dp).background(Surface2, RoundedCornerShape(14.dp))
-            .border(1.dp, Color(0xFF2A3240), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+    if (s.turns.isNotEmpty()) Column(
+        Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(max = listMax).verticalScroll(scroll),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (text.isEmpty()) Text(if (s.turns.isEmpty()) "Open an app, set a timer, ask..." else "Ask a follow up", style = PomoText.Body, color = BubbleMuted)
-        BasicTextField(
-            value = text, onValueChange = { text = it }, singleLine = true,
-            textStyle = PomoText.Body.copy(color = BubbleText),
-            cursorBrush = SolidColor(BubbleText),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { go(text) }),
-            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Ask Pomo" },
-        )
+        s.turns.forEachIndexed { i, t ->
+            // Your words on the right in a dark pill, Pomo's answer on the left in full, like any chat.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                Text(
+                    t.question, style = PomoText.Body, color = BubbleText, maxLines = 4,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 40.dp).background(Surface2, RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+            val a = t.answer
+            if (a == null) ThinkingDots(still)
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { QuickAnswerView(t.id, a, q, latest = i == s.turns.lastIndex, still = still) }
+        }
     }
-    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (s.turns.isEmpty()) {
-            BubblePill("What's next?", false) { go("What should I do next for my goal?") }
-            BubblePill("5 min break", false) { go("set a break for 5 min") }
-        } else if (!s.busy) BubblePill("Open full chat", false) { q.openFull() }
-        if (text.isNotBlank()) BubblePill("Send", true) { go(text) }
-        BubblePill(if (s.turns.isEmpty()) "Close" else "Thanks", false) { q.close() }
+    // The field: roomy, with its own send button, so it reads as a place to talk.
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 52.dp).background(Surface2, RoundedCornerShape(26.dp))
+            .border(1.dp, if (text.isNotBlank()) Green.copy(alpha = 0.5f) else Color(0xFF2A3240), RoundedCornerShape(26.dp))
+            .padding(start = 16.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
+            if (text.isEmpty()) Text(if (s.turns.isEmpty()) "Ask Pomo anything" else "Reply", style = PomoText.Body, color = BubbleMuted)
+            BasicTextField(
+                value = text, onValueChange = { text = it }, maxLines = 4,
+                textStyle = PomoText.Body.copy(color = BubbleText),
+                cursorBrush = SolidColor(Green),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { go(text) }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Ask Pomo" },
+            )
+        }
+        val ready = text.isNotBlank() && !s.busy
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(if (ready) Green else Color(0xFF1C222C))
+                .clickable(enabled = ready, role = androidx.compose.ui.semantics.Role.Button) { go(text) }
+                .semantics { contentDescription = "Send" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(16.dp)) {
+                // An upward arrow head, drawn so no icon font is needed.
+                val c = if (ready) Color(0xFF02140B) else BubbleMuted
+                val w = 2.dp.toPx()
+                drawLine(c, androidx.compose.ui.geometry.Offset(size.width / 2, size.height), androidx.compose.ui.geometry.Offset(size.width / 2, 0f), w, androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(c, androidx.compose.ui.geometry.Offset(size.width / 2, 0f), androidx.compose.ui.geometry.Offset(size.width * 0.15f, size.height * 0.38f), w, androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(c, androidx.compose.ui.geometry.Offset(size.width / 2, 0f), androidx.compose.ui.geometry.Offset(size.width * 0.85f, size.height * 0.38f), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        }
+    }
+}
+
+/** Pomo is working: three green dots that rise in turn. Reduced motion shows them still. */
+@Composable
+private fun ThinkingDots(still: Boolean) {
+    val t = if (still) 0f else androidx.compose.animation.core.rememberInfiniteTransition(label = "think").animateFloat(
+        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(1100, easing = androidx.compose.animation.core.LinearEasing)), label = "dots",
+    ).value
+    Row(Modifier.padding(vertical = 6.dp).semantics { contentDescription = "Pomo is thinking" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repeat(3) { i ->
+            val ph = ((t - i * 0.18f) % 1f + 1f) % 1f
+            val lift = if (ph < 0.4f) kotlin.math.sin(ph / 0.4f * Math.PI.toFloat()) else 0f
+            Box(Modifier.offset(y = (-5f * lift).dp).size(8.dp).background(Green.copy(alpha = 0.45f + 0.55f * lift), CircleShape))
+        }
     }
 }
 

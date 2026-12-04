@@ -66,7 +66,7 @@ object LocalParser {
             minutesRe.find(lower)?.let {
                 val m = it.groupValues[1].toInt().coerceIn(1, 600)
                 val label = if (lower.contains("break")) "Break" else "Timer"
-                return Plan("$label for $m min", "Starts in your clock app", Action.Timer(m, label), "Start")
+                return Plan("$label for $m min", "Shows on the clock tower", Action.Timer(m, label), "Start")
             }
         }
 
@@ -181,13 +181,8 @@ object ActionRunner {
                         .putExtra(AlarmClock.EXTRA_MESSAGE, action.label)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
-                is Action.Timer -> context.startActivity(
-                    Intent(AlarmClock.ACTION_SET_TIMER)
-                        .putExtra(AlarmClock.EXTRA_LENGTH, action.minutes * 60)
-                        .putExtra(AlarmClock.EXTRA_MESSAGE, action.label)
-                        .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
+                // PomoDeck's own timer: on the clock tower and in one notification, no clock app opened.
+                is Action.Timer -> com.ajstudio.pomodecklauncher.focus.PomoTimers.start(context, action.minutes, action.label)
                 is Action.OpenApp -> Apps.launch(context, action.app)
                 is Action.Dial -> context.startActivity(
                     Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

@@ -432,7 +432,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Back on home: close a round that ran out while away, and say so once. */
     fun settleFocus() = viewModelScope.launch {
-        val done = withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.focus.FocusStore.settle(ctx) }
+        val done = withContext(Dispatchers.IO) {
+            // Timers keep counting in their own service; start it again if the phone stopped it.
+            if (com.ajstudio.pomodecklauncher.focus.PomoTimers.load(ctx).isNotEmpty()) com.ajstudio.pomodecklauncher.focus.TimerService.start(ctx)
+            com.ajstudio.pomodecklauncher.focus.FocusStore.settle(ctx)
+        }
         refreshQuickMenu()
         if (done != null) say(com.ajstudio.pomodecklauncher.domain.FocusCopy.doneLine(done), Kind.REACTION,
             listOf(SayButton(com.ajstudio.pomodecklauncher.domain.FocusCopy.ANOTHER, SayAction.OpenFocus, primary = true),
@@ -1484,7 +1488,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         return store.tasks().filter { it.state == TaskState.ACTIVE && it.id != focusTask }
             .flatMap { store.steps(it.id) }
             .filter { it.kind == StepKind.WAIT && it.state == com.ajstudio.pomodecklauncher.domain.StepState.PENDING && it.dueAt > now }
-            .map { it.dueAt }
+            .map { it.dueAt } + com.ajstudio.pomodecklauncher.focus.PomoTimers.load(ctx).filter { it.until > now }.map { it.until }
     }
 
     /** Settings is opened by the activity (it owns that screen); everything else is handled here. */

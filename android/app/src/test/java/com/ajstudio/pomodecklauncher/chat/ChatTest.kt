@@ -127,9 +127,16 @@ class ConfirmBeforeChangeTest {
         "note" to mapOf("text" to "buy milk"),
         "set_goal" to mapOf("goal" to "finish the report"),
         "alarm" to mapOf("hour" to "7", "minute" to "30"),
-        "timer" to mapOf("minutes" to "10"),
         "call" to mapOf("who" to "Sam"),
     )
+
+    @Test fun `a PomoDeck timer starts at once and says where it shows`() {
+        val env = FakeEnv(); val core = ChatCore(ToolRegistry(), env)
+        val s = core.handle(ToolCall("timer", mapOf("minutes" to "10", "label" to "Tea")), "on phone")
+        assertTrue(s is ChatCore.Step.Reply)
+        assertEquals(listOf("timer"), env.calls.map { it.substringBefore(' ').substringBefore('(') }.take(1))
+        assertTrue((s as ChatCore.Step.Reply).text.contains("clock tower"))
+    }
 
     @Test fun `every tool that changes something asks first and runs only on the button`() {
         for ((tool, a) in args) {
@@ -148,7 +155,8 @@ class ConfirmBeforeChangeTest {
         val confirming = ToolRegistry(Tools.all).tools.filter { it.needsConfirm }.map { it.name }.toSet()
         assertEquals(args.keys, confirming)
         val readOnly = ToolRegistry(Tools.all).tools.filter { !it.needsConfirm }.map { it.name }.toSet()
-        assertEquals(setOf("open_app", "usage_summary", "search"), readOnly)
+        // timer is a PomoDeck timer now: it starts at once and is cancelled from its own notification.
+        assertEquals(setOf("open_app", "usage_summary", "search", "timer"), readOnly)
     }
 
     @Test fun `confirming re-checks the call`() {

@@ -264,13 +264,16 @@ object Tools {
         }
     }
 
-    private class Timer : Tool("timer", "Start a timer in the clock app", listOf(Param("minutes", "1 to 600"), Param("label", "Name", required = false)), needsConfirm = true) {
+    // PomoDeck's own timer, shown on the clock tower and in a notification. Harmless and easy to cancel, so it starts at once.
+    private class Timer : Tool("timer", "Start one of PomoDeck's own timers (shown on the clock tower, cancel from its notification)", listOf(Param("minutes", "1 to 600"), Param("label", "Name", required = false)), needsConfirm = false) {
         override val button = "Start"
         override fun validate(env: ToolEnv, args: Map<String, String>) = if (args.minutes("minutes", 600) == null) "How many minutes?" else null
         override fun confirmText(env: ToolEnv, args: Map<String, String>) =
-            "${args["label"]?.ifBlank { null } ?: "Timer"} for ${args.minutes("minutes", 600)} min" to "Starts in your clock app"
+            "${args["label"]?.ifBlank { null } ?: "Timer"} for ${args.minutes("minutes", 600)} min" to "Shows on the clock tower"
         override fun run(env: ToolEnv, args: Map<String, String>, chip: String?): ToolResult {
-            env.timer(args.minutes("minutes", 600)!!, args["label"]?.ifBlank { null } ?: "Timer"); return ToolResult("Opening your clock app.", chip?.let { Cards.chipOnly(it) })
+            val m = args.minutes("minutes", 600)!!
+            val label = args["label"]?.ifBlank { null } ?: "Timer"
+            env.timer(m, label); return ToolResult("$label set for $m min. It's on the clock tower.", chip?.let { Cards.chipOnly(it) })
         }
     }
 
