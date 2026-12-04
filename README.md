@@ -52,7 +52,8 @@ The `.kiro/` folder is part of the repo.
 - **Steering** (`.kiro/steering/`): `product.md` keeps the product rules (never block, never move apps, palette, Pomo's voice, privacy). `tech.md` keeps the stack, the Windows build limits and the on-device prompt budget. Every spooky idea was checked against "familiar first" before it was built.
 - **Specs** (`.kiro/specs/`): `kiroween-graveyard` holds the requirements, design and tasks for this edition. Earlier specs cover ghost apps, haunted apps, local agents, Pomo memory and the chat agent.
 - **Hooks** (`.kiro/hooks/`): a secret scan on save and after every agent turn, and a one-tap debug build.
-- **Kiro Crew**: the whole edition was built in Kiro Crew chats, with skills for design review and motion, and MCP servers for the hackathon rules and design references.
+- **Kiro Crew**: the whole edition was built in Kiro Crew chats. A conductor chat sent work to worker sessions (specs, builds, QA on the emulator and the phone, independent reviews), with skills for design review and motion, and MCP servers for the hackathon rules and design references.
+- **Crypt Keeper, our Kiro Crew app** ([repo](https://github.com/AbinjithTK/crypt-keeper-kiro-crew)): built during the event to check this repo before submission (secrets, `.kiro`, license, commit window, unpushed work) and to write [`docs/kiro/KIRO_PROOF.md`](docs/kiro/KIRO_PROOF.md). That file lists the specs, steering, hooks, commits by day and the 23 Kiro Crew sessions that built this edition, by title and date.
 
 ## License
 
