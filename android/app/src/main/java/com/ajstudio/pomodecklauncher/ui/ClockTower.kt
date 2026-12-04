@@ -230,11 +230,17 @@ private fun DrawScope.clockFace(c: Offset, r: Float, nowMs: Long, zone: ZoneId, 
     Tower.focusLeft(m, nowMs)?.let { left ->
         val start = Tower.minuteAngle(nowMs, zone) - 90f
         // The ring runs on the minute dial from now to the end of the round, so it shrinks as the round runs.
-        val sweep = if (left > 0f) (360f * (m.focusUntil - nowMs) / 3_600_000f).coerceIn(2f, 359f) else 0f
+        val sweep = if (left > 0f) (360f * (if (m.breakUntil > nowMs) m.focusUntil - m.breakUntil else m.focusUntil - nowMs) / 3_600_000f).coerceIn(2f, 359f) else 0f
         val rr = r * 1.08f
         val box = Size(rr * 2, rr * 2); val tl = c - Offset(rr, rr)
-        drawArc(Glow.copy(alpha = 0.22f * lamp + 0.1f), start, sweep, false, tl, box, style = Stroke(7 * d, cap = StrokeCap.Round))
-        drawArc(Glow, start, sweep, false, tl, box, style = Stroke(2.6f * d, cap = StrokeCap.Round))
+        if (m.breakUntil > nowMs) {
+            // Paused for a break: the ring turns pale and dashed, and does not drain.
+            val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(7 * d, 9 * d))
+            drawArc(Color(0xFF8B95A5).copy(alpha = 0.7f), start, sweep, false, tl, box, style = Stroke(2.6f * d, cap = StrokeCap.Butt, pathEffect = dash))
+        } else {
+            drawArc(Glow.copy(alpha = 0.22f * lamp + 0.1f), start, sweep, false, tl, box, style = Stroke(7 * d, cap = StrokeCap.Round))
+            drawArc(Glow, start, sweep, false, tl, box, style = Stroke(2.6f * d, cap = StrokeCap.Round))
+        }
     }
     // Timers: a glowing green bead on the rim where each ends (within the hour); the alarm a pale bead.
     Tower.timersLeft(m, nowMs).filter { it - nowMs <= 3_600_000L }.forEach { at ->
@@ -374,7 +380,7 @@ private fun HauntedText(
 }
 
 /** When and how hard the clock text glitches. Pure timing from the scene clock, so it is the same every run. */
-private object TextGlitch {
+internal object TextGlitch {
     data class G(val amount: Float, val split: Float, val jitter: Float, val tear: Float, val sliceTop: Float, val sliceH: Float, val drop: Float)
     private val NONE = G(0f, 0f, 0f, 0f, 0f, 0f, 0f)
     private const val WINDOW = 4.2f   // s: at most one burst in each window

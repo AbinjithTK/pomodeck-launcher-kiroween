@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,44 +16,42 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ajstudio.pomodecklauncher.data.AppEntry
-import com.ajstudio.pomodecklauncher.data.Apps
+import com.ajstudio.pomodecklauncher.domain.GhostDepth
+import com.ajstudio.pomodecklauncher.domain.GhostTrack
 import com.ajstudio.pomodecklauncher.domain.GhostWander
 import com.ajstudio.pomodecklauncher.domain.HauntedHour
-import kotlinx.coroutines.Dispatchers
+import com.ajstudio.pomodecklauncher.domain.TileText
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -88,14 +85,18 @@ object HauntFx {
     }
 }
 
+private val NameGreen = Color(0xFF05EC8C)
+private val NameBlue = Color(0xFF3C82E6)
+
 /**
- * The ghosts of haunted hour for one page. Every app here is a ghost that keeps moving on its own random path, and sometimes
- * slips off an edge and comes back. One shared clock moves them all in the draw phase. Tapping a ghost where it is now opens the
- * app; a long press offers "Open now". Nothing here changes the saved order.
+ * The ghosts of haunted hour for one page. Every app here is a ghost that keeps moving on its own smooth random path,
+ * sometimes slips off an edge and comes back, and now and then swells toward the screen. Each carries its name.
+ * One shared clock moves them all in the draw phase. Tapping a ghost where it is now opens the app; a long press
+ * offers "Open now". Nothing here changes the saved order. Not clipped: it may draw past its box while leaving.
  */
 @Composable
 fun HauntedGhosts(
-    apps: List<AppEntry>, cols: Int, rowH: androidx.compose.ui.unit.Dp, time: State<Float>, still: Boolean, original: Boolean, salt: Long,
+    apps: List<AppEntry>, cols: Int, rowH: Dp, stillTop: Dp, time: State<Float>, still: Boolean, original: Boolean, salt: Long,
     onOpen: (AppEntry) -> Unit, onMenu: (AppEntry) -> Unit, modifier: Modifier = Modifier,
 ) {
     val slot = remember { mutableIntStateOf(0) }
@@ -104,54 +105,62 @@ fun HauntedGhosts(
         LaunchedEffect(Unit) { while (true) { delay(GhostWander.STILL_SLOT_MS); slot.intValue++ } }
         LaunchedEffect(slot.intValue) { fade.snapTo(0f); fade.animateTo(1f, tween(500)) }
     }
-    BoxWithConstraints(modifier.clipToBounds()) {
+    BoxWithConstraints(modifier) {
         val areaW = constraints.maxWidth.toFloat()
         val areaH = constraints.maxHeight.toFloat()
-        androidx.compose.runtime.key(apps.size) {
+        androidx.compose.runtime.key(apps.size, salt) {
             apps.forEachIndexed { i, app ->
                 androidx.compose.runtime.key(app.key) {
-                    Ghost(app, i, apps.size, cols, rowH, areaW, areaH, time, still, original, salt, slot, fade, onOpen, onMenu)
+                    Ghost(app, i, apps.size, cols, rowH, stillTop, areaW, areaH, time, still, salt, slot, fade, onOpen, onMenu)
                 }
             }
         }
     }
 }
 
+private val GhostBox = 56.dp
+private val NameH = 18.dp
+
 @Composable
 private fun Ghost(
-    app: AppEntry, index: Int, count: Int, cols: Int, rowH: androidx.compose.ui.unit.Dp, areaW: Float, areaH: Float,
-    time: State<Float>, still: Boolean, original: Boolean, salt: Long,
+    app: AppEntry, index: Int, count: Int, cols: Int, rowH: Dp, stillTop: Dp, areaW: Float, areaH: Float,
+    time: State<Float>, still: Boolean, salt: Long,
     slot: androidx.compose.runtime.MutableIntState, fade: Animatable<Float, *>,
     onOpen: (AppEntry) -> Unit, onMenu: (AppEntry) -> Unit,
 ) {
-    val context = LocalContext.current
-    // The ghost is white, so the little icon on its belly is dark.
-    val argb = 0xFF1A1320.toInt()
-    val icon by produceState<ImageBitmap?>(null, app.component, argb, original) {
-        value = withContext(Dispatchers.Default) { Apps.icon(context, app, argb, original = original) }
-    }
     val seed = app.key.hashCode()
-    val track = remember(app.key, salt) { GhostWander.Track(seed.toLong() * 7919L + salt) }
+    val track = remember(app.key, salt) { GhostTrack(seed.toLong() * 7919L + salt) }
     val phase = remember(app.key) { HauntedHour.hash01(seed, 5) * 6.28f }
     val t0 = remember { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { time.value } }
+    // The bank angle follows a smoothed velocity: it is averaged over the last moments, so it never snaps.
     Box(
         Modifier
-            .size(PlateSize)
+            .size(GhostBox, GhostBox + NameH)
             .graphicsLayer {
-                val plate = PlateSize.toPx()
+                val w = GhostBox.toPx(); val h = (GhostBox + NameH).toPx()
+                clip = false
                 if (still) {
                     val cell = GhostWander.stillCells(salt, slot.intValue, count)[index]
                     val cw = areaW / cols
-                    translationX = (cell % cols) * cw + (cw - plate) / 2f
-                    translationY = (cell / cols) * rowH.toPx()
-                    alpha = fade.value
+                    translationX = (cell % cols) * cw + (cw - w) / 2f
+                    translationY = stillTop.toPx() + (cell / cols) * rowH.toPx()
+                    alpha = fade.value * HauntFx.intensity.floatValue.coerceIn(0f, 1f)
                 } else {
                     val t = time.value
-                    val p = track.at(((t - t0) * 1000f).toLong())
-                    translationX = p.x * (areaW - plate)
-                    translationY = p.y * (areaH - plate) + sin(t * 2.6f + phase) * 4f * density
-                    rotationZ = (p.vx * 22f).coerceIn(-14f, 14f) + sin(t * 1.7f + phase) * 3f
-                    alpha = 0.82f + 0.16f * sin(t * 4.1f + phase)
+                    val ms = ((t - t0) * 1000f).toLong()
+                    val p = track.at(ms)
+                    val pa = track.at(ms - 120L); val pb = track.at(ms + 120L)
+                    val vx = (pb.x - pa.x) / 0.24f
+                    val s = GhostDepth.swell(t, index, count)
+                    translationX = p.x * (areaW - w) + sin(t * 1.3f + phase) * 3f * density
+                    translationY = p.y * (areaH - h) + sin(t * 2.1f + phase) * 4f * density
+                    rotationZ = (vx * 16f).coerceIn(-12f, 12f)
+                    val z = 1f + (GhostDepth.MAX_SCALE - 1f) * s
+                    scaleX = z; scaleY = z
+                    shadowElevation = 14f * density * s
+                    shape = CircleShape
+                    ambientShadowColor = Color.Black; spotShadowColor = Color.Black
+                    alpha = (0.88f + 0.08f * sin(t * 3.4f + phase)) * (1f - 0.18f * s) * HauntFx.intensity.floatValue.coerceIn(0f, 1f).let { (it / 0.25f).coerceIn(0f, 1f) }
                 }
             }
             .semantics {
@@ -161,56 +170,82 @@ private fun Ghost(
             .pointerInput(app.key) {
                 detectTapGestures(onTap = { onOpen(app) }, onLongPress = { onMenu(app) })
             },
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.TopCenter,
     ) {
-        GhostSprite(Modifier.size(PlateSize * 0.9f))
-        icon?.let { Image(it, null, Modifier.align(Alignment.BottomCenter).padding(bottom = 7.dp).size(16.dp).graphicsLayer { alpha = 0.85f }) }
+        GhostSprite(Modifier.size(GhostBox))
+        GhostName(app.label, seed, time, Modifier.align(Alignment.BottomCenter))
     }
 }
 
-/** Fog, a slow vignette pulse and rare faint static over home. Draws only; it never takes a touch. */
+/** The app's name under its ghost. Now and then it glitches like the tower text: colour split and a jolt, then reads clearly again. */
 @Composable
-fun HauntedAtmosphere(time: State<Float>, intensity: Float, still: Boolean, modifier: Modifier = Modifier) {
+private fun GhostName(label: String, seed: Int, time: State<Float>, modifier: Modifier) {
+    val style = PomoText.Small.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    val name = TileText.clean(label)
+    Box(modifier.requiredWidth(76.dp).heightIn(min = NameH), contentAlignment = Alignment.TopCenter) {
+        Text(name, style = style, color = NameGreen, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer {
+            val g = TextGlitch.at(time.value, seed, 0f); alpha = g.amount * 0.9f; translationX = -g.split * 1.3f * density
+        })
+        Text(name, style = style, color = NameBlue, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer {
+            val g = TextGlitch.at(time.value, seed, 0f); alpha = g.amount * 0.8f; translationX = g.split * 1.3f * density
+        })
+        Text(name, style = style, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer {
+            val g = TextGlitch.at(time.value, seed, 0f); alpha = 1f - g.drop; translationX = g.jitter * 1.5f * density
+        })
+    }
+}
+
+/** Fog, a slow vignette pulse and rare static over home. Draws only; it never takes a touch. */
+@Composable
+fun HauntedAtmosphere(time: State<Float>, intensity: () -> Float, still: Boolean, modifier: Modifier = Modifier) {
     val bg = Color(0xFF040507)
     Canvas(modifier.fillMaxSize()) {
-        val k = intensity
+        val k = intensity().coerceIn(0f, 1f)
         val t = if (still) 0f else time.value
         val w = size.width; val h = size.height
         val pulse = if (still) 0.5f else HauntedHour.vignettePulse(t, 1f)
+        // Edges darken clearly and breathe slowly.
         drawRect(
-            Brush.radialGradient(listOf(Color.Transparent, bg.copy(alpha = ((0.30f + 0.28f * pulse) * k).coerceIn(0f, 0.7f))), Offset(w / 2f, h / 2f), maxOf(w, h) * 0.78f),
+            Brush.radialGradient(
+                0.45f to Color.Transparent, 1f to bg.copy(alpha = ((0.55f + 0.3f * pulse) * k).coerceIn(0f, 0.9f)),
+                center = Offset(w / 2f, h / 2f), radius = maxOf(w, h) * 0.62f,
+            ),
         )
-        for (i in 0 until 3) {
-            val travel = w + 900f
-            val cx = if (still) w * (0.2f + 0.3f * i) else ((t * (22f + 9f * i) + i * 430f) % travel) - 450f
-            val cy = h * (0.30f + 0.22f * i) + (if (still) 0f else sin(t * 0.4f + i) * 30f)
-            val r = w * (0.6f + 0.1f * i)
-            drawCircle(Brush.radialGradient(listOf(Color(0xFF8B95A5).copy(alpha = 0.13f * k), Color.Transparent), Offset(cx, cy), r), r, Offset(cx, cy))
+        // Low fog bands that roll across the lower half, plus a few soft banks higher up.
+        for (i in 0 until 5) {
+            val travel = w * 1.6f
+            val speed = 26f + 11f * i
+            val cx = if (still) w * (0.15f + 0.2f * i) else ((t * speed + i * 370f) % travel) - w * 0.3f
+            val cy = h * (0.52f + 0.09f * i) + (if (still) 0f else sin(t * 0.35f + i) * 22f)
+            val rx = w * (0.55f + 0.08f * (i % 3)); val ry = h * 0.07f
+            val a = (0.20f + 0.04f * i) * k
+            drawOval(Brush.radialGradient(listOf(Color(0xFFA9B4C6).copy(alpha = a), Color.Transparent), Offset(cx, cy), rx),
+                Offset(cx - rx, cy - ry), Size(rx * 2, ry * 2))
         }
-        val s = if (still) 0f else HauntedHour.staticBurst(t, k)
+        val s = if (still) 0f else HauntedHour.staticBurst(t, k) * 2.6f
         if (s > 0f) {
             val rnd = Random((t * 10f).toInt())
-            drawRect(Color.Black.copy(alpha = s * 0.8f))
-            repeat(70) {
+            drawRect(Color.Black.copy(alpha = (s * 0.8f).coerceAtMost(0.4f)))
+            repeat(90) {
                 val y = rnd.nextFloat() * h
                 val x = rnd.nextFloat() * w
-                drawRect(Color.White.copy(alpha = s * (0.6f + 0.8f * rnd.nextFloat())), Offset(x, y), Size(20f + rnd.nextFloat() * 140f, 1.5f + rnd.nextFloat() * 2.5f))
+                drawRect(Color.White.copy(alpha = (s * (0.5f + 0.8f * rnd.nextFloat())).coerceAtMost(0.6f)), Offset(x, y), Size(20f + rnd.nextFloat() * 160f, 1.5f + rnd.nextFloat() * 2.5f))
             }
         }
     }
 }
 
-/** The small pill at the top: when it ends, and the way out for tonight. */
+/** The small pill at the top: when it ends (or the calm countdown), and the way out for tonight. */
 @Composable
 fun HauntedPill(text: String, onNotTonight: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.background(Surface1.copy(alpha = 0.92f), RoundedCornerShape(99.dp)).border(1.dp, Separator, RoundedCornerShape(99.dp))
+        modifier.background(Surface1.copy(alpha = 0.94f), RoundedCornerShape(99.dp)).border(1.dp, Separator, RoundedCornerShape(99.dp))
             .padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, style = PomoText.Small, color = TextMuted, maxLines = 1)
         Text("  \u00B7  ", style = PomoText.Small, color = TextMuted)
         Box(
-            Modifier.heightIn(min = 48.dp).clickable(onClick = onNotTonight).padding(end = 16.dp)
+            Modifier.heightIn(min = 36.dp).clickable(onClick = onNotTonight).padding(end = 14.dp)
                 .semantics { contentDescription = "Not tonight. Ends haunted hour until the next night." },
             contentAlignment = Alignment.Center,
         ) { Text(HauntedHour.NOT_TONIGHT, style = PomoText.Small.copy(fontWeight = FontWeight.SemiBold), color = Green, maxLines = 1) }

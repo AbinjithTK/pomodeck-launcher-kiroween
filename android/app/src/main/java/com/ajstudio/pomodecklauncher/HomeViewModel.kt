@@ -110,6 +110,8 @@ data class HomeState(
     /** Haunted hour settings, and the debug-only force switch. */
     val hh: com.ajstudio.pomodecklauncher.domain.HauntedSettings = com.ajstudio.pomodecklauncher.domain.HauntedSettings(),
     val hhForce: Boolean = false,
+    /** End of a "Cool down 5 min"; 0 when none. Kept in memory only. */
+    val hhCoolUntil: Long = 0,
     /** Saved section names and sizes for page one (Sections layout). Fitted to the apps before use. */
     val sections: List<com.ajstudio.pomodecklauncher.domain.Sec> = emptyList(),
     /** Edit mode: the person is arranging the home screen. */
@@ -1331,6 +1333,22 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = st.copy(hh = next, hhForce = false)
     }
 
+    /** Haunted hour is running and not calm (read for the quick menu). */
+    private fun hauntedNow(): Boolean {
+        val st = _state.value
+        val ms = System.currentTimeMillis()
+        if (com.ajstudio.pomodecklauncher.domain.HauntedHour.calm(st.hhCoolUntil, ms)) return false
+        return st.hhForce || com.ajstudio.pomodecklauncher.domain.HauntedHour.isActive(st.hh, java.time.Instant.ofEpochMilli(ms), java.time.ZoneId.systemDefault())
+    }
+
+    /** "Cool down 5 min": the haunting pauses, ghosts settle back into their cells, then it builds up again within about a minute. */
+    fun hauntedCoolDown() {
+        val until = com.ajstudio.pomodecklauncher.domain.HauntedHour.startCool(System.currentTimeMillis())
+        _state.value = _state.value.copy(hhCoolUntil = until)
+        refreshQuickMenu()
+        say("Calm for 5 minutes. The apps settle down.", Kind.REPLY, mood = Mood.CALM, ttlMs = 5_000)
+    }
+
     /** Debug builds only: force the hour for testing (am start --ez hauntNow true). Never saved. */
     fun debugHauntNow(on: Boolean) { _state.value = _state.value.copy(hhForce = on) }
 
@@ -1531,6 +1549,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     live = voice?.active == true,
                     timers = runningTimers(),
                     focusStart = com.ajstudio.pomodecklauncher.focus.FocusStore.load(ctx)?.start ?: 0L,
+                    focusBreakUntil = com.ajstudio.pomodecklauncher.focus.FocusStore.load(ctx)?.breakUntil ?: 0L,
+                    hauntedOn = hauntedNow(),
                     alarmAt = runCatching { ctx.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime ?: 0L }.getOrDefault(0L),
                 )
             }
@@ -1553,6 +1573,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             com.ajstudio.pomodecklauncher.domain.QuickId.CHAT -> quickOpenFull()
             com.ajstudio.pomodecklauncher.domain.QuickId.TALK -> if (voice?.active == true) stopLive() else setLive(true)
             com.ajstudio.pomodecklauncher.domain.QuickId.FOCUS -> onOpenFocus?.invoke() ?: startFocus(com.ajstudio.pomodecklauncher.domain.Focus.DEFAULT_MIN, emptySet())
+            com.ajstudio.pomodecklauncher.domain.QuickId.BREAK -> viewModelScope.launch {
+                val b = withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.focus.FocusStore.takeBreak(ctx) }
+                refreshQuickMenu()
+                if (b != null) say(com.ajstudio.pomodecklauncher.domain.FocusCopy.BREAK_SAY, Kind.REPLY, ttlMs = 5_000)
+            }
+            com.ajstudio.pomodecklauncher.domain.QuickId.COOL -> hauntedCoolDown()
             com.ajstudio.pomodecklauncher.domain.QuickId.QUIET -> toggleQuiet()
             com.ajstudio.pomodecklauncher.domain.QuickId.ON_TOP -> { setOverlay(!_quickMenu.value.onTop); viewModelScope.launch { delay(500); refreshQuickMenu() } }
             else -> Unit

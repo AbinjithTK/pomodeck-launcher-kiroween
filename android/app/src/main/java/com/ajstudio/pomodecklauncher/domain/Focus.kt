@@ -13,7 +13,10 @@ data class FocusRound(
     val waiting: Set<String> = emptySet(),
     /** Package to the moment its 5 minute pass ends. */
     val passes: Map<String, Long> = emptyMap(),
+    /** While this is in the future the round is on a break: no app waits and nobody is nudged. */
+    val breakUntil: Long = 0,
 ) {
+    fun onBreak(now: Long) = breakUntil > now
     fun running(now: Long) = until > now && start in 1..now
     fun leftMs(now: Long) = (until - now).coerceAtLeast(0)
     fun lengthMs() = (until - start).coerceAtLeast(1)
@@ -38,6 +41,7 @@ object Focus {
     const val DEFAULT_MIN = 25
     const val PASS_MS = 5 * 60_000L
     const val EXTEND_MS = 5 * 60_000L
+    const val BREAK_MS = 5 * 60_000L
     /** How often the round looks at what is on screen, only while a round runs. */
     const val WATCH_MS = 15_000L
     /** At most one nudge per app per this long, so a person is never nagged. */
@@ -84,7 +88,7 @@ object Focus {
 
     /** Should opening [pkg] stop for a moment? Only during a round, only for a waiting app without a live pass. */
     fun gate(round: FocusRound?, pkg: String, now: Long): Gate {
-        if (round == null || !round.running(now)) return Gate.Open
+        if (round == null || !round.running(now) || round.onBreak(now)) return Gate.Open
         if (pkg !in round.waiting) return Gate.Open
         if ((round.passes[pkg] ?: 0L) > now) return Gate.Open
         return Gate.Wait(round.leftMs(now))
@@ -92,6 +96,16 @@ object Focus {
 
     fun start(minutes: Int, waiting: Set<String>, now: Long) =
         FocusRound(now, now + minutes.coerceIn(1, 180) * 60_000L, waiting)
+
+    /** A 5 minute break: nothing waits until [BREAK_MS] has passed, and the round ends that much later. One break at a time. */
+    fun takeBreak(r: FocusRound, now: Long): FocusRound =
+        if (!r.running(now) || r.onBreak(now)) r else r.copy(breakUntil = now + BREAK_MS, until = r.until + BREAK_MS)
+
+    /** The break is over: the round goes on as before. */
+    fun endBreak(r: FocusRound) = r.copy(breakUntil = 0)
+
+    /** True once a break has run out and has not been closed yet. */
+    fun breakOver(r: FocusRound, now: Long) = r.breakUntil in 1..now
 
     fun extend(r: FocusRound, now: Long) = r.copy(until = maxOf(r.until, now) + EXTEND_MS)
 
@@ -112,7 +126,7 @@ object Focus {
 
     // Storage: one line each, so a broken value only loses itself.
     fun encode(r: FocusRound): String =
-        listOf(r.start, r.until, r.waiting.joinToString(","), r.passes.entries.joinToString(",") { "${it.key}=${it.value}" }).joinToString("|")
+        listOf(r.start, r.until, r.waiting.joinToString(","), r.passes.entries.joinToString(",") { "${it.key}=${it.value}" }, r.breakUntil).joinToString("|")
 
     fun decode(s: String?): FocusRound? {
         if (s.isNullOrBlank()) return null
@@ -124,7 +138,7 @@ object Focus {
         val passes = p.getOrNull(3)?.split(",")?.mapNotNull { e ->
             val i = e.lastIndexOf('='); if (i <= 0) null else e.substring(i + 1).toLongOrNull()?.let { e.substring(0, i) to it }
         }?.toMap().orEmpty()
-        return FocusRound(start, until, waiting, passes)
+        return FocusRound(start, until, waiting, passes, p.getOrNull(4)?.toLongOrNull() ?: 0L)
     }
 
     fun encodeList(s: Set<String>) = s.sorted().joinToString(",")
@@ -159,4 +173,8 @@ object FocusCopy {
     const val ANOTHER = "Another round"
     const val BREAK = "Take 5"
     const val ENDED_EARLY = "Focus ended."
+    const val BREAK_MENU = "Break 5 min"
+    fun breakLine(hhmm: String) = "Break, back to focus at $hhmm"
+    const val BREAK_SAY = "Break for 5 min. Nothing waits. I will say when focus is back."
+    const val BACK = "Back to focus."
 }

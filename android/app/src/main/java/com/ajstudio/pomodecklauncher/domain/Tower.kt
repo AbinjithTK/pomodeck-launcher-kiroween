@@ -17,6 +17,8 @@ data class TowerMarks(
     val alarmAt: Long = 0,
     /** When the running focus round started, 0 when unknown. */
     val focusStart: Long = 0,
+    /** End of a break inside the focus round, 0 when none. The ring shows paused while it is in the future. */
+    val breakUntil: Long = 0,
 )
 
 object Tower {

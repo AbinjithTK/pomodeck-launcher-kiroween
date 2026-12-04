@@ -133,7 +133,7 @@ class HauntedHourTest {
     // ---- wandering ----
 
     private fun sample(seed: Long, seconds: Int = 120, stepMs: Int = 50): List<GhostWander.Pose> {
-        val t = GhostWander.Track(seed)
+        val t = GhostTrack(seed)
         return (0..seconds * 1000 step stepMs).map { t.at(it.toLong()) }
     }
 
@@ -185,7 +185,7 @@ class HauntedHourTest {
 
     @Test fun everyAppIsOnScreenWithinSixSeconds() {
         for (seed in 1L..60L) {
-            val t = GhostWander.Track(seed)
+            val t = GhostTrack(seed)
             var start = 0L
             while (start < 120_000) {
                 val seen = (start..start + 6000 step 50).any { t.at(it).inBounds }

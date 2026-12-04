@@ -74,6 +74,12 @@ object Haptics {
     val CHIME_PATTERN = longArrayOf(0, 60, 120, 80, 120, 140)
     val CHIME_AMPS = intArrayOf(0, 90, 0, 150, 0, 230)
 
+    /** One light buzz, felt without looking: focus is back after a break. */
+    fun light(c: Context) {
+        val vib = vibrator(c) ?: return
+        runCatching { vib.vibrate(VibrationEffect.createOneShot(35, if (vib.hasAmplitudeControl()) 90 else VibrationEffect.DEFAULT_AMPLITUDE)) }
+    }
+
     fun chime(c: Context) {
         val vib = vibrator(c) ?: return
         val am = c.getSystemService(android.media.AudioManager::class.java)

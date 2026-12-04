@@ -84,6 +84,27 @@ object HauntedHour {
         return null
     }
 
+    const val COOL_MENU = "Cool down 5 min"
+    const val COOL_MS = 5 * 60_000L
+    /** After a cool down the build up takes about a minute instead of 20. */
+    const val RESUME_RAMP_MS = 60_000L
+
+    /** Calm: a cool down is running. */
+    fun calm(coolUntil: Long, nowMs: Long) = coolUntil > nowMs
+    fun startCool(nowMs: Long) = nowMs + COOL_MS
+    fun calmLeftSec(coolUntil: Long, nowMs: Long) = ((coolUntil - nowMs + 999) / 1000).coerceAtLeast(0)
+    fun calmText(coolUntil: Long, nowMs: Long): String { val s = calmLeftSec(coolUntil, nowMs); return "Calm for %d:%02d".format(s / 60, s % 60) }
+
+    /** Strength 0..1 with a cool down in mind: 0 while calm, then a one minute build up, then the usual ramp. */
+    fun intensity(s: HauntedSettings, now: Instant, zone: ZoneId, coolUntil: Long): Float {
+        val base = intensity(s, now, zone)
+        if (coolUntil <= 0L) return base
+        val ms = now.toEpochMilli()
+        if (ms < coolUntil) return 0f
+        val since = ms - coolUntil
+        return if (since < RESUME_RAMP_MS) minOf(base, since.toFloat() / RESUME_RAMP_MS).let { if (base > 0f) it else 0f } else base
+    }
+
     fun isActive(s: HauntedSettings, now: Instant, zone: ZoneId): Boolean {
         if (!s.enabled) return false
         val night = nightOf(s, now, zone) ?: return false
@@ -154,6 +175,31 @@ object HauntedHour {
 }
 
 /** The random paths haunted ghosts take. Positions are 0..1 across the page, in the area the ghost's centre can reach. */
+/** A ghost that swells toward the screen now and then. */
+object GhostDepth {
+    const val WINDOW = 2.6f
+    const val LEN = 1.7f
+    /** 0 to 1: how far ghost [index] of [count] has swelled at [t] seconds. At most two ghosts at once. */
+    fun swell(t: Float, index: Int, count: Int): Float {
+        if (count < 3) return 0f
+        var best = 0f
+        for (lane in 0..1) {
+            val shifted = t + lane * 1.3f
+            val w = kotlin.math.floor(shifted / WINDOW).toInt()
+            if (HauntedHour.hash01(w, 40 + lane) > 0.65f) continue
+            val pick = (HauntedHour.hash01(w, 50 + lane) * count).toInt().coerceIn(0, count - 1)
+            if (pick != index) continue
+            val local = shifted - w * WINDOW - HauntedHour.hash01(w, 60 + lane) * (WINDOW - LEN)
+            if (local < 0f || local > LEN) continue
+            val x = local / LEN
+            val e = if (x < 0.5f) x * 2f else (1f - x) * 2f
+            best = maxOf(best, e * e * (3f - 2f * e))
+        }
+        return best
+    }
+    const val MAX_SCALE = 2.0f
+}
+
 object GhostWander {
     enum class Phase { WANDER, LEAVING, AWAY, ENTERING }
 

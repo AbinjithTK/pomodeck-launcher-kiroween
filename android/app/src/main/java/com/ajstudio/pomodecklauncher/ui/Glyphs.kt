@@ -84,6 +84,10 @@ fun QuickItemGlyph(id: QuickId, tint: Color, modifier: Modifier = Modifier) {
                     drawPath(Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(p(8f, 3.5f).x, p(8f, 3.5f).y, p(20.5f, 14f).x, p(20.5f, 14f).y, CornerRadius(3f * u))) }, tint, style = stroke)
                     drawPath(Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(p(3.5f, 9.5f).x, p(3.5f, 9.5f).y, p(16f, 20.5f).x, p(16f, 20.5f).y, CornerRadius(3f * u))) }, tint, style = stroke)
                 }
+                QuickId.BREAK, QuickId.COOL -> { // two bars: a pause
+                    drawLine(tint, p(9f, 5f), p(9f, 19f), 2f * u, StrokeCap.Round)
+                    drawLine(tint, p(15f, 5f), p(15f, 19f), 2f * u, StrokeCap.Round)
+                }
                 else -> { // HIDE_TODAY: an eye with a slash
                     drawPath(Path().apply { moveTo(2f * u, 12f * u); quadraticTo(12f * u, 3f * u, 22f * u, 12f * u); quadraticTo(12f * u, 21f * u, 2f * u, 12f * u) }, tint, style = stroke)
                     drawCircle(tint, 3f * u, p(12f, 12f), style = stroke)

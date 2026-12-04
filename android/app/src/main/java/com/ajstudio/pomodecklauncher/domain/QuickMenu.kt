@@ -10,7 +10,7 @@ import kotlin.math.ceil
  * No Android types, so the Compose menu on home and the View menu on the floating Pomo share it.
  * All sizes are dp (and sp for text, scaled by [LayoutInput.fontScale]).
  */
-enum class QuickId { CHAT, TALK, FOCUS, QUIET, ON_TOP, HIDE_TODAY, SETTINGS }
+enum class QuickId { CHAT, TALK, FOCUS, BREAK, COOL, QUIET, ON_TOP, HIDE_TODAY, SETTINGS }
 
 enum class QuickKind { SWITCH, GO }
 
@@ -45,8 +45,12 @@ data class QuickState(
     val alarmAt: Long = 0,
     /** When the running focus round started, 0 when none. */
     val focusStart: Long = 0,
+    /** End of a break inside the focus round, 0 when none. */
+    val focusBreakUntil: Long = 0,
+    /** Haunted hour is on right now (and not already calm): the menu offers "Cool down 5 min". */
+    val hauntedOn: Boolean = false,
 ) {
-    val marks get() = TowerMarks(focusUntil, timers, alarmAt, focusStart)
+    val marks get() = TowerMarks(focusUntil, timers, alarmAt, focusStart, focusBreakUntil)
 }
 
 object QuickMenu {
@@ -67,6 +71,8 @@ object QuickMenu {
             QuickId.FOCUS, "Focus", focusState, QuickKind.GO, running,
             if (running) "Focus, $focusState. Double tap to end the round" else "Focus, $FOCUS_MINUTES minutes. Double tap to start",
         )
+        if (running && s.focusBreakUntil <= s.now) list += QuickItem(QuickId.BREAK, FocusCopy.BREAK_MENU, "", QuickKind.GO, false, "Break 5 minutes. Nothing waits and focus ends 5 minutes later")
+        if (s.hauntedOn) list += QuickItem(QuickId.COOL, HauntedHour.COOL_MENU, "", QuickKind.GO, false, "Cool down 5 minutes. Haunted hour pauses and comes back after")
         val qs = Quiet.stateLine(s.quietUntil, s.now, s.zone)
         list += QuickItem(
             QuickId.QUIET, "Quiet", qs, QuickKind.SWITCH, quiet,

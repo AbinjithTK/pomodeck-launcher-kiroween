@@ -89,6 +89,25 @@ object FocusStore {
         FocusService.start(c)
     }
 
+    /** A 5 minute break: nothing waits, the round ends 5 minutes later, the tower ring shows paused. */
+    fun takeBreak(c: Context): FocusRound? {
+        val now = System.currentTimeMillis()
+        val r = load(c)?.takeIf { it.running(now) } ?: return null
+        val b = Focus.takeBreak(r, now)
+        if (b == r) return r
+        save(c, b)
+        val s = SqliteUsageStore.get(c)
+        s.setMeta(Quiet.META_KEY, Quiet.withFocus(Quiet.parse(s.meta(Quiet.META_KEY)), b.until, now).toString())
+        FocusService.start(c)
+        return b
+    }
+
+    /** The break ran out: focus is back. */
+    fun endBreak(c: Context) {
+        val r = load(c) ?: return
+        if (r.breakUntil != 0L) save(c, Focus.endBreak(r))
+    }
+
     fun pass(c: Context, pkg: String) {
         val now = System.currentTimeMillis()
         val r = load(c)?.takeIf { it.running(now) } ?: return
@@ -177,9 +196,15 @@ class FocusService : Service() {
             val now = System.currentTimeMillis()
             val r = FocusStore.load(this@FocusService)
             if (r == null || r.until <= now) { finish(r); return }
-            watch(r, now)
-            nm().notify(ONGOING_ID, ongoing(r))
-            main.postDelayed(this, minOf(Focus.WATCH_MS, r.until - now + 200))
+            if (Focus.breakOver(r, now)) {
+                // The break is over: focus is back, with one light buzz.
+                FocusStore.endBreak(this@FocusService)
+                com.ajstudio.pomodecklauncher.ui.Haptics.light(this@FocusService)
+            } else watch(r, now)
+            val cur = FocusStore.load(this@FocusService) ?: r
+            nm().notify(ONGOING_ID, ongoing(cur))
+            val wake = if (cur.onBreak(now)) minOf(cur.breakUntil - now + 100, Focus.WATCH_MS) else Focus.WATCH_MS
+            main.postDelayed(this, minOf(wake, cur.until - now + 200))
         }
     }
 
@@ -238,6 +263,14 @@ class FocusService : Service() {
         val now = System.currentTimeMillis()
         val end = PendingIntent.getService(this, 1, Intent(this, FocusService::class.java).setAction(ACTION_END), PendingIntent.FLAG_IMMUTABLE)
         val more = PendingIntent.getService(this, 2, Intent(this, FocusService::class.java).setAction(ACTION_EXTEND), PendingIntent.FLAG_IMMUTABLE)
+        if (r.onBreak(now)) {
+            val hhmm = java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.Instant.ofEpochMilli(r.breakUntil).atZone(java.time.ZoneId.systemDefault()))
+            return NotificationCompat.Builder(this, CH_ONGOING).setSmallIcon(R.drawable.ic_launcher_fg)
+                .setContentTitle(FocusCopy.breakLine(hhmm)).setContentText(FocusCopy.running(r.leftMs(now)))
+                .setWhen(r.breakUntil).setUsesChronometer(true).setChronometerCountDown(true).setShowWhen(true)
+                .setOngoing(true).setOnlyAlertOnce(true).setSilent(true).setContentIntent(home())
+                .addAction(0, FocusCopy.END, end).build()
+        }
         val waits = r.waiting.size
         val text = if (waits == 0) FocusCopy.NONE_WAIT else "$waits ${if (waits == 1) "app waits" else "apps wait"} until it ends."
         return NotificationCompat.Builder(this, CH_ONGOING).setSmallIcon(R.drawable.ic_launcher_fg)
