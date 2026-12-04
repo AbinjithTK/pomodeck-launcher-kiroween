@@ -199,6 +199,6 @@ fun HauntedDial(s: HauntedSettings, still: Boolean, onChange: (HauntedSettings) 
             }
         }
         Text(hint ?: HauntedHour.rangeText(live), style = PomoText.Body, color = if (hint != null) Green else TextMain, modifier = Modifier.padding(top = 8.dp))
-        Text("Drag the band to move it. Drag an end to change the length.", style = PomoText.Small, color = TextMuted, modifier = Modifier.padding(top = 4.dp).height(36.dp))
+        Text("Drag the band to move it. Drag an end to change the length.", style = PomoText.Small.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), color = TextMuted, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 24.dp, end = 24.dp))
     }
 }

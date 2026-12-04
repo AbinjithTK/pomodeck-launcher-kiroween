@@ -108,10 +108,12 @@ fun HauntedGhosts(
     BoxWithConstraints(modifier) {
         val areaW = constraints.maxWidth.toFloat()
         val areaH = constraints.maxHeight.toFloat()
+        // Where each ghost is this frame (x, y in px), so a name behind another ghost can step back.
+        val pos = remember(apps.size, salt) { FloatArray(apps.size * 2) { -9999f } }
         androidx.compose.runtime.key(apps.size, salt) {
             apps.forEachIndexed { i, app ->
                 androidx.compose.runtime.key(app.key) {
-                    Ghost(app, i, apps.size, cols, rowH, stillTop, areaW, areaH, time, still, salt, slot, fade, onOpen, onMenu)
+                    Ghost(app, i, apps.size, cols, rowH, stillTop, areaW, areaH, time, still, salt, slot, fade, onOpen, onMenu, pos)
                 }
             }
         }
@@ -128,7 +130,7 @@ private fun Ghost(
     app: AppEntry, index: Int, count: Int, cols: Int, rowH: Dp, stillTop: Dp, areaW: Float, areaH: Float,
     time: State<Float>, still: Boolean, salt: Long,
     slot: androidx.compose.runtime.MutableIntState, fade: Animatable<Float, *>,
-    onOpen: (AppEntry) -> Unit, onMenu: (AppEntry) -> Unit,
+    onOpen: (AppEntry) -> Unit, onMenu: (AppEntry) -> Unit, pos: FloatArray,
 ) {
     val seed = app.key.hashCode()
     val track = remember(app.key, salt) { GhostTrack(seed.toLong() * 7919L + salt) }
@@ -162,8 +164,12 @@ private fun Ghost(
                     shadowElevation = 14f * density * s
                     shape = CircleShape
                     ambientShadowColor = Color.Black; spotShadowColor = Color.Black
-                    alpha = (0.88f + 0.08f * sin(t * 3.4f + phase)) * (1f - 0.18f * s) * HauntFx.intensity.floatValue.coerceIn(0f, 1f).let { (it / 0.25f).coerceIn(0f, 1f) }
+                    // Passing over the clock at the top of page one, a ghost goes see-through so the time stays readable.
+                    val overClock = stillTop.toPx() > 0f && translationY < stillTop.toPx() - h * 0.3f
+                    alpha = (0.88f + 0.08f * sin(t * 3.4f + phase)) * (1f - 0.18f * s) * (if (overClock) 0.3f else 1f) *
+                        HauntFx.intensity.floatValue.coerceIn(0f, 1f).let { (it / 0.25f).coerceIn(0f, 1f) }
                 }
+                if (index * 2 + 1 < pos.size) { pos[index * 2] = translationX; pos[index * 2 + 1] = translationY }
             }
             .semantics {
                 contentDescription = "${app.label}, a ghost. Tap to open. Long-press for Open now."
@@ -175,7 +181,18 @@ private fun Ghost(
         contentAlignment = Alignment.TopCenter,
     ) {
         GhostSprite(Modifier.size(GhostBox))
-        GhostName(app.label, seed, time, Modifier.align(Alignment.BottomCenter))
+        GhostName(app.label, seed, time, Modifier.align(Alignment.BottomCenter).graphicsLayer {
+            // A ghost drawn later sits in front. When one is close, this name fades, so two names never print over each other.
+            time.value // redraw with the shared clock
+            val x = pos.getOrElse(index * 2) { 0f }; val y = pos.getOrElse(index * 2 + 1) { 0f }
+            var near = 0f
+            for (j in index + 1 until count) {
+                val dx = kotlin.math.abs(pos.getOrElse(j * 2) { -9999f } - x) / (GhostW.toPx())
+                val dy = kotlin.math.abs(pos.getOrElse(j * 2 + 1) { -9999f } - y) / (32.dp.toPx())
+                if (dx < 1f && dy < 1f) near = maxOf(near, 1f - maxOf(dx, dy))
+            }
+            alpha = 1f - (near * 2f).coerceIn(0f, 1f)
+        })
     }
 }
 
