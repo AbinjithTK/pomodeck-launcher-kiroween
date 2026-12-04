@@ -169,7 +169,7 @@ private fun Tile(
     app: AppEntry, state: HomeState, still: Boolean, onHome: Boolean, open: (AppEntry) -> Unit,
     onLongPress: (AppEntry) -> Unit, onAddHome: (AppEntry) -> Unit, onTapHaunted: (AppEntry) -> HauntTracker.Result,
 ) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxWidth().then(HauntFx.jitter(app.key.hashCode())), contentAlignment = Alignment.TopCenter) {
         val pkg = app.component.packageName
         if (pkg in state.haunted) HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still)
         else AppTile(app, showLabel = true, ghost = pkg in state.ghosts && !state.look.graveyard, grave = pkg in state.ghosts && state.look.graveyard, still = still,

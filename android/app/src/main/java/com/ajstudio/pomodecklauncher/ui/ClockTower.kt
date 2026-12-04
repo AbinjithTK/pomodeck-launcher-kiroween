@@ -107,7 +107,7 @@ fun ClockTower(
             val t = time.value
             // Read the clock inside the draw so the second hand moves without recomposing anything.
             val ms = if (animate) System.currentTimeMillis() else nowMs
-            drawScene(t, ms, zone, marks, if (animate) Tower.lamp(marks, ms, t) else 0.35f, animate)
+            drawScene(t, ms, zone, marks, if (animate) Tower.lamp(marks, ms, t) * HauntFx.lampDip(t) else 0.35f, animate)
         }
         androidx.compose.foundation.layout.Column(Modifier.offset(x = w * (Shape.ART_W + 0.03f), y = h * 0.18f)) {
             HauntedText(digital, PomoText.Display, Color(0xFFE8EAED), time, animate, marks, seed = 0, colonBlink = true)
@@ -386,13 +386,15 @@ private object TextGlitch {
         return ((x xor (x ushr 16)) and 0xFFFFFF) / 16777215f
     }
 
-    fun at(t: Float, seed: Int): G {
+    fun at(t: Float, seed: Int, k: Float = HauntFx.intensity.floatValue): G {
+        // Haunted hour: shorter windows and more bursts, so the time glitches much more often.
+        val window = WINDOW * (1f - 0.6f * k)
         val shifted = t + seed * 1.37f
-        val win = floor(shifted / WINDOW).toInt()
+        val win = floor(shifted / window).toInt()
         val h = hash(win, seed)
-        if (h > 0.7f) return NONE
-        val start = hash(win, seed + 31) * (WINDOW - BURST)
-        val local = shifted - win * WINDOW - start
+        if (h > 0.7f + 0.27f * k) return NONE
+        val start = hash(win, seed + 31) * (window - BURST)
+        val local = shifted - win * window - start
         if (local < 0f || local > BURST) return NONE
         val frame = floor(local * 30f).toInt()
         val f = hash(win * 64 + frame, seed + 5)

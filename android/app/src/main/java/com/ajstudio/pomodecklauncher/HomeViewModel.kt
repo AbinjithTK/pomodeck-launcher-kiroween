@@ -107,6 +107,9 @@ data class HomeState(
     val picks: List<String> = emptyList(),
     /** How the home screen looks, from the Deck. */
     val look: LookPrefs = LookPrefs(),
+    /** Haunted hour settings, and the debug-only force switch. */
+    val hh: com.ajstudio.pomodecklauncher.domain.HauntedSettings = com.ajstudio.pomodecklauncher.domain.HauntedSettings(),
+    val hhForce: Boolean = false,
     /** Saved section names and sizes for page one (Sections layout). Fitted to the apps before use. */
     val sections: List<com.ajstudio.pomodecklauncher.domain.Sec> = emptyList(),
     /** Edit mode: the person is arranging the home screen. */
@@ -191,7 +194,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             store.setMeta("tower.clock_back", "1")
         }
     }
-    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted(), look = LookPrefs.from(store::meta), sections = com.ajstudio.pomodecklauncher.domain.Sections.decode(store.meta(com.ajstudio.pomodecklauncher.domain.Sections.KEY)), hidden = layouts.hidden(), launches = com.ajstudio.pomodecklauncher.domain.LaunchCounts.decode(store.meta(com.ajstudio.pomodecklauncher.domain.LaunchCounts.KEY))))
+    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted(), look = LookPrefs.from(store::meta), hh = com.ajstudio.pomodecklauncher.domain.HauntedSettings.from(store::meta), sections = com.ajstudio.pomodecklauncher.domain.Sections.decode(store.meta(com.ajstudio.pomodecklauncher.domain.Sections.KEY)), hidden = layouts.hidden(), launches = com.ajstudio.pomodecklauncher.domain.LaunchCounts.decode(store.meta(com.ajstudio.pomodecklauncher.domain.LaunchCounts.KEY))))
 
     /** What Pomo remembers that may go in a prompt which can reach the cloud: goal text only. */
     private suspend fun cloudMemory(prompt: String) =
@@ -268,6 +271,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             is SayAction.LayToRest -> { dismiss(); ctx.startActivity(Ghosts.uninstallIntent(a.pkg)) }
             SayAction.TurnOnGhosts -> { dismiss(); ctx.startActivity(Ghosts.accessIntent(ctx)) }
             SayAction.DismissGhostOffer -> { Ghosts.dismissOffer(ctx); dismiss() }
+            SayAction.HauntedHourOn -> { dismiss(); setHauntedHour(_state.value.hh.copy(enabled = true)) }
             SayAction.ConfirmPlan -> confirmPlan()
             SayAction.ApplyInsight -> applyInsight()
             SayAction.Dismiss -> dismiss()
@@ -361,6 +365,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     com.ajstudio.pomodecklauncher.domain.HomePrompt.LINE, Kind.NOTICE,
                     listOf(SayButton("Make it home", SayAction.AskHome, primary = true), SayButton("Not now", SayAction.Dismiss)),
                     mood = Mood.CALM,
+                )
+            } else if (hauntedStartLine()) {
+                // said in hauntedStartLine
+            } else if (com.ajstudio.pomodecklauncher.domain.HauntedHour.shouldOffer(_state.value.hh, store.meta(com.ajstudio.pomodecklauncher.domain.HauntedHour.K_OFFERED) == "1", java.time.Instant.now(), java.time.ZoneId.systemDefault())) {
+                store.setMeta(com.ajstudio.pomodecklauncher.domain.HauntedHour.K_OFFERED, "1")
+                say(
+                    com.ajstudio.pomodecklauncher.domain.HauntedHour.OFFER_LINE, Kind.NOTICE,
+                    listOf(SayButton("Turn on", SayAction.HauntedHourOn, primary = true), SayButton("Not now", SayAction.Dismiss)),
+                    mood = Mood.SLEEPY,
                 )
             } else if (homeVisits >= 2 && !Ghosts.hasAccess(ctx) && !Ghosts.offerDismissed(ctx) && _state.value.look.ghosts == GhostMode.FADE) {
                 say(
@@ -1302,6 +1315,37 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     // --- Look ---
     private var rawGhosts: Map<String, Long> = emptyMap()
     private fun ghostsShown() = if (_state.value.look.ghosts == GhostMode.FADE) rawGhosts else emptyMap()
+
+    // --- Haunted hour (visual only; nothing here touches the saved order) ---
+    fun setHauntedHour(s: com.ajstudio.pomodecklauncher.domain.HauntedSettings) {
+        val f = s.fixed()
+        f.toMap().forEach { (k, v) -> store.setMeta(k, v) }
+        _state.value = _state.value.copy(hh = f)
+    }
+
+    /** The pill's "Not tonight": the hour ends now and comes back the next night. */
+    fun hauntedNotTonight() {
+        val st = _state.value
+        val next = com.ajstudio.pomodecklauncher.domain.HauntedHour.skipTonight(st.hh, java.time.Instant.now(), java.time.ZoneId.systemDefault())
+        store.setMeta(com.ajstudio.pomodecklauncher.domain.HauntedHour.K_SKIP, next.skippedNight ?: "")
+        _state.value = st.copy(hh = next, hhForce = false)
+    }
+
+    /** Debug builds only: force the hour for testing (am start --ez hauntNow true). Never saved. */
+    fun debugHauntNow(on: Boolean) { _state.value = _state.value.copy(hhForce = on) }
+
+    /** Pomo's one line when the hour is on, once a night. Returns true if it spoke. */
+    private fun hauntedStartLine(): Boolean {
+        val st = _state.value
+        val now = java.time.Instant.now(); val zone = java.time.ZoneId.systemDefault()
+        val on = st.hhForce || com.ajstudio.pomodecklauncher.domain.HauntedHour.isActive(st.hh, now, zone)
+        if (!on) return false
+        val night = if (st.hhForce) "forced" else com.ajstudio.pomodecklauncher.domain.HauntedHour.nightId(st.hh, now, zone) ?: return false
+        if (store.meta(com.ajstudio.pomodecklauncher.domain.HauntedHour.K_SAID) == night) return false
+        store.setMeta(com.ajstudio.pomodecklauncher.domain.HauntedHour.K_SAID, night)
+        say(com.ajstudio.pomodecklauncher.domain.HauntedHour.START_LINE, Kind.NOTICE, mood = Mood.SLEEPY, ttlMs = 9_000)
+        return true
+    }
 
     fun setLook(look: LookPrefs) {
         look.toMap().forEach { (k, v) -> store.setMeta(k, v) }

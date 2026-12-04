@@ -98,6 +98,7 @@ import com.ajstudio.pomodecklauncher.domain.SayAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.collectAsState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -132,8 +133,38 @@ fun HomeScreen(
     quickMenu: QuickMenuHost? = null,
     onStopTalk: () -> Unit = {},
     onGraveChanged: () -> Unit = {},
+    onHauntedNotTonight: () -> Unit = {},
 ) {
     val still = reducedMotion()
+    // ---- Haunted hour: one clock for every ghost, read only in draw phases ----
+    val zone = remember { java.time.ZoneId.systemDefault() }
+    val hhState by produceState(false to 0f, state.hh, state.hhForce) {
+        while (true) {
+            val now = java.time.Instant.now()
+            value = if (state.hhForce) true to 1f
+            else com.ajstudio.pomodecklauncher.domain.HauntedHour.isActive(state.hh, now, zone) to com.ajstudio.pomodecklauncher.domain.HauntedHour.intensity(state.hh, now, zone)
+            delay(15_000)
+        }
+    }
+    val hhOn = hhState.first
+    val hhK = hhState.second
+    val covered by HomeCover.covered.collectAsState()
+    val hhTime = rememberSceneTime(hhOn && !still && !covered && !state.editing, 0f, 16L)
+    androidx.compose.runtime.SideEffect {
+        HauntFx.intensity.floatValue = if (hhOn) hhK.coerceAtLeast(0.15f) else 0f
+        HauntFx.clock = if (hhOn && !still) hhTime else null
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { HauntFx.intensity.floatValue = 0f; HauntFx.clock = null } }
+    val hhScope = androidx.compose.runtime.rememberCoroutineScope()
+    var hhTrans by remember { mutableStateOf<Int?>(null) }
+    var hhMenu by remember { mutableStateOf<AppEntry?>(null) }
+    // Opening an app during the hour plays a short spooky moment first. It never stops the app from opening.
+    val launch: (AppEntry) -> Unit = { app ->
+        if (hhOn && !still) {
+            hhTrans = com.ajstudio.pomodecklauncher.domain.HauntedHour.transitionFor((System.nanoTime() and 0xFFFF).toInt())
+            hhScope.launch { delay(HAUNT_OPEN_MS.toLong()); onLaunch(app); delay(900); hhTrans = null }
+        } else onLaunch(app)
+    }
     androidx.compose.runtime.SideEffect { GraveyardTheme.on.value = state.look.graveyard }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { HomeCover.covered.value = false } }
     androidx.compose.runtime.LaunchedEffect(Unit) { widgets.refresh() }
@@ -207,6 +238,7 @@ fun HomeScreen(
             },
     ) {
         GraveyardWorld(com.ajstudio.pomodecklauncher.domain.Graveyard.worldMode(state.look.graveyard, still))
+        if (hhOn) HauntedAtmosphere(hhTime, hhK.coerceAtLeast(0.15f), still)
         if (state.editing) {
             val wm = widgets.mode
             val drawBar: (@Composable () -> Unit)? = if (wm is WMode.Draw) ({ WidgetDrawBar(widgets, wm.page) }) else null
@@ -267,7 +299,7 @@ fun HomeScreen(
                 }
                 Column(Modifier.fillMaxSize()) {
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
-                        if (digestPage && digestUi != null && page == total - 1) DigestPage(digestUi, state.all, onLaunch) else
+                        if (digestPage && digestUi != null && page == total - 1) DigestPage(digestUi, state.all, launch) else
                         if (page >= pages.size) WidgetPage(widgets, page - pages.size, false, still) else
                         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                             if (page == 0) Clock(state.look, onHideClock, animate = !still,
@@ -286,6 +318,13 @@ fun HomeScreen(
                             }
                             val start = Reorder.pageStart(page, caps)
                             val pkgs = items.map { it.component.packageName }
+                            // Haunted hour: every app that is not an essential is a wandering ghost on this page (visual only).
+                            if (hhOn) HauntedGhosts(
+                                items.filter { !com.ajstudio.pomodecklauncher.domain.HauntedHour.isEssential(it.label, it.component.packageName) },
+                                colsP, cell, hhTime, still, state.look.icons == IconStyle.ORIGINAL, page * 131L + 17L,
+                                onOpen = launch, onMenu = { hhMenu = it },
+                                modifier = Modifier.fillMaxSize().padding(top = top).zIndex(2f),
+                            )
                             // A haunt move is real: the saved order already changed. Each icon sits at its slot and glides when the
                             // order changes; the haunted app that just moved also makes its trip from the old cell (see GhostTravel).
                             items.forEachIndexed { i, app ->
@@ -307,7 +346,9 @@ fun HomeScreen(
                                     }
                                     // A ghost draws above the others, so its run shows over the neighbours.
                                     Box(Modifier.offset { at }.size(cellWp, cell).zIndex(if (haunted) 1f else 0f).then(if (running) Modifier else Modifier.ghostNudge(nudge, ghostField, page, slotCol, slotRow, cellWp, cell)), contentAlignment = Alignment.TopCenter) {
-                                        if (haunted) {
+                                        if (hhOn && !com.ajstudio.pomodecklauncher.domain.HauntedHour.isEssential(app.label, pkg)) {
+                                            // This app is out wandering as a ghost (see HauntedGhosts). Its cell stays empty; the order is untouched.
+                                        } else if (haunted) {
                                             val trip = hop?.let {
                                                 val stops = listOf(it.from) + it.peeks + it.to
                                                 GhostTrip(it.id, stops.map { s -> (s - start) % cols to (s - start) / cols }, hopCell, cell, it.fresh, it.peeks.size, cols)
@@ -320,7 +361,7 @@ fun HomeScreen(
                                             AppTile(app, showLabel = true, ghost = pkg in state.ghosts && !state.look.graveyard, grave = pkg in state.ghosts && state.look.graveyard, still = still,
                                                 original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,
                                                 usage = state.usage[pkg], heavy = pkg in state.heavy, nameAlpha = nameAlpha,
-                                                onLongClick = { tileLong(app, false) }) { if (pkg in state.ghosts && state.look.graveyard) graveTip = true; onLaunch(app) }
+                                                onLongClick = { tileLong(app, false) }) { if (pkg in state.ghosts && state.look.graveyard) graveTip = true; launch(app) }
                                         }
                                     }
                                 }
@@ -334,7 +375,7 @@ fun HomeScreen(
                 }
             }
             EssentialsBar(state.essentials, editing = false, onTap = { id -> when (id) { Essential.DECK -> onOpenDeck(); Essential.ASK -> onAsk(); else -> searching = true } })
-            Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, state.usage, state.heavy, onLaunch) { tileLong(it, true) } }
+            Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, state.usage, state.heavy, launch) { tileLong(it, true) } }
         }
 
         if (graveTip) TourHintChip(com.ajstudio.pomodecklauncher.domain.TourHint.HEADSTONE, com.ajstudio.pomodecklauncher.domain.TourCopy.HINT_HEADSTONE,
@@ -342,10 +383,16 @@ fun HomeScreen(
         // Not only in edit mode: a build in a drawn frame is opened, retried or cancelled from the plain home screen too.
         WidgetSheets(widgets)
         WidgetNotice(widgets, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
+        if (hhOn && !state.editing) HauntedPill(
+            com.ajstudio.pomodecklauncher.domain.HauntedHour.pillText(state.hh), onHauntedNotTonight,
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 6.dp),
+        )
+        hhMenu?.let { m -> HauntedMenu(m, { hhMenu = null; launch(m) }, { hhMenu = null }, Modifier.align(Alignment.Center)) }
+        hhTrans?.let { SpookyTransition(it) }
 
         AllAppsSheet(
             visible = searching, state = state, preview = preview, onRunPlan = onRunPlan,
-            onLaunch = onLaunch, onLongPress = onLongPressInSearch, onAddHome = onAddHome, onTapHaunted = onTapHaunted,
+            onLaunch = launch, onLongPress = onLongPressInSearch, onAddHome = onAddHome, onTapHaunted = onTapHaunted,
             onClose = { searching = false }, still = still, onOpenDeck = { searching = false; onOpenDeck() },
         )
 

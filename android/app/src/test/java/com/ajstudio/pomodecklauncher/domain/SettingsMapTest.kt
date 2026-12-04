@@ -12,7 +12,7 @@ class SettingsMapTest {
         val ids = all.map { it.id }
         assertEquals("duplicate ids", ids.size, ids.toSet().size)
         assertTrue("missing: ${SettingsMap.OLD_IDS - ids.toSet()}", ids.containsAll(SettingsMap.OLD_IDS))
-        assertEquals("only Version and the Graveyard theme are new", setOf("version", "graveyard_theme"), (ids - SettingsMap.OLD_IDS.toSet()).toSet())
+        assertEquals("only Version, the Graveyard theme and Haunted hour are new", setOf("version", "graveyard_theme", "haunted_hour"), (ids - SettingsMap.OLD_IDS.toSet()).toSet())
         assertEquals(35, SettingsMap.OLD_IDS.size)
         assertTrue("live voice moved to chat", "live" !in ids)
     }
@@ -50,7 +50,8 @@ class SettingsMapTest {
             assertTrue(e.label.isNotBlank() && e.help.isNotBlank())
             listOf(e.label, e.help).forEach { t ->
                 assertTrue("${e.id}: dash or arrow in '$t'", t.none { it == '\u2014' || it == '\u2013' || it == '\u2192' })
-                assertTrue("${e.id}: old word in '$t'", listOf("Deck", "haunt", "dodge", "cloud").none { t.contains(it, ignoreCase = true) })
+                // "Haunted hour" is the feature's own name, so only that row may say haunt.
+                assertTrue("${e.id}: old word in '$t'", listOf("Deck", "haunt", "dodge", "cloud").filter { e.id != "haunted_hour" || it != "haunt" }.none { t.contains(it, ignoreCase = true) })
             }
         }
     }

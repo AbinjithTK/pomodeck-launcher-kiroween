@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
             HomeScreen(
                 state = state,
                 onLaunch = vm::launch,
+                onHauntedNotTonight = vm::hauntedNotTonight,
                 onLongPress = vm::longPress,
                 onTapHaunted = vm::tapHaunted,
                 onAction = vm::act,
@@ -240,6 +241,7 @@ class MainActivity : ComponentActivity() {
         takeDeckRoute(intent)
         takeFocusRoute(intent)
         takeTourDebug(intent)
+        takeHauntDebug(intent)
     }
 
     /** "Another round" on the focus done notification opens the focus sheet. */
@@ -256,6 +258,14 @@ class MainActivity : ComponentActivity() {
         if (intent?.hasExtra("tourStep") != true) return
         val n = intent.getIntExtra("tourStep", -1); intent.removeExtra("tourStep")
         obVm.debugStep(n)
+    }
+
+    /** Debug builds only: am start ... --ez hauntNow true forces haunted hour; false ends it. */
+    private fun takeHauntDebug(intent: android.content.Intent?) {
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        if (intent?.hasExtra("hauntNow") != true) return
+        val on = intent.getBooleanExtra("hauntNow", false); intent.removeExtra("hauntNow")
+        vm.debugHauntNow(on)
     }
 
     private fun takeDeckRoute(intent: android.content.Intent?) {
@@ -290,5 +300,6 @@ class MainActivity : ComponentActivity() {
         com.ajstudio.pomodecklauncher.data.LimitNotifier.runAsync(this)
         takeChatRoute(intent)
         takeDeckRoute(intent)
+        takeHauntDebug(intent)
     }
 }

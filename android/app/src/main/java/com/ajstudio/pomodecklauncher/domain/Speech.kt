@@ -30,6 +30,8 @@ sealed class SayAction {
     data class Unhide(val key: String) : SayAction()
     object TurnOnGhosts : SayAction()
     object DismissGhostOffer : SayAction()
+    /** Pomo offered a haunted hour at night: turn it on. */
+    object HauntedHourOn : SayAction()
     object ConfirmPlan : SayAction()
     object ApplyInsight : SayAction()
     object Dismiss : SayAction()

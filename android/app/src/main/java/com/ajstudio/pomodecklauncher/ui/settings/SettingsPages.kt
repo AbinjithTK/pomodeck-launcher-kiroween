@@ -131,6 +131,8 @@ internal fun HomeMorePage(look: LookPrefs, vm: HomeViewModel) {
             Rule()
             SettingRow("graveyard_theme") { Toggle(look.graveyard, SettingsMap.byId("graveyard_theme").label) { vm.setLook(look.copy(graveyard = it)) } }
             Rule()
+            HauntedHourRows(vm)
+            Rule()
             SettingRow("backup", below = {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton("Save", primary = false) { vm.onPickExport?.invoke() }
@@ -140,6 +142,39 @@ internal fun HomeMorePage(look: LookPrefs, vm: HomeViewModel) {
             val note by vm.backupNote.collectAsStateWithLifecycle()
             LaunchedEffect(note) { if (note != null) { kotlinx.coroutines.delay(15_000); vm.backupNote.value = null } }
             note?.let { Body(it, Green); Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+/** Haunted hour: a switch, when it starts (any time, 15 minute steps) and how long it lasts (7 to 12 hours). */
+@Composable
+private fun HauntedHourRows(vm: HomeViewModel) {
+    val hh = vm.state.collectAsStateWithLifecycle().value.hh
+    val context = androidx.compose.ui.platform.LocalContext.current
+    SettingRow("haunted_hour") { Toggle(hh.enabled, SettingsMap.byId("haunted_hour").label) { vm.setHauntedHour(hh.copy(enabled = it)) } }
+    if (!hh.enabled) return
+    val hr = com.ajstudio.pomodecklauncher.domain.HauntedHour
+    Rule()
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+        Body("Starts at ${hr.startText(hh)}")
+        Small("Pick any time. It snaps to 15 minutes.")
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Pick a time", primary = false) {
+                android.app.TimePickerDialog(context, { _, h, m -> vm.setHauntedHour(hh.copy(startMinute = h * 60 + m)) }, hh.startMinute / 60, hh.startMinute % 60, true).show()
+            }
+            Chip("15 min earlier", false) { vm.setHauntedHour(hh.copy(startMinute = hh.startMinute - 15)) }
+            Chip("15 min later", false) { vm.setHauntedHour(hh.copy(startMinute = hh.startMinute + 15)) }
+        }
+    }
+    Rule()
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+        Body("Length ${hr.lengthText(hh.lengthMinutes)}")
+        Small("Ends ${hr.endsAtText(hh)}. 7 hours is the shortest, 12 the longest.")
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Shorter", false) { vm.setHauntedHour(hh.copy(lengthMinutes = hh.lengthMinutes - 30)) }
+            Chip("Longer", false) { vm.setHauntedHour(hh.copy(lengthMinutes = hh.lengthMinutes + 30)) }
         }
     }
 }
