@@ -400,7 +400,8 @@ internal fun Clock(
     if (look.graveyard && look.showClock) {
         ClockTower(
             now.time, java.time.ZoneId.systemDefault(), marks, showLine = look.showDate, animate = animate, height = h - 8.dp,
-            onTap = onTower, onHold = onHide?.let { { it(true) } },
+            // No hold-to-hide on the tower: a long press is too easy to do by accident. Hiding stays in Deck, under Look.
+            onTap = onTower, onHold = null,
             modifier = Modifier.padding(top = 8.dp),
         )
         return
