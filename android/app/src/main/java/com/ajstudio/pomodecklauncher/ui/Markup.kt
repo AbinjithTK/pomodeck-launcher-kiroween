@@ -35,6 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -116,7 +119,8 @@ fun MarkupScreen(path: String, onAdd: (QuickFile) -> Unit, onCancel: () -> Unit)
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Tools on one row, the one action on its own wide row below: nothing competes with Add to chat.
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Inks.forEach { c ->
                     val on = c == ink
                     Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.RadioButton) { ink = c }
@@ -125,12 +129,25 @@ fun MarkupScreen(path: String, onAdd: (QuickFile) -> Unit, onCancel: () -> Unit)
                         Box(Modifier.size(if (on) 30.dp else 24.dp).background(c, CircleShape).then(if (on) Modifier.border(2.dp, TextMain, CircleShape) else Modifier))
                     }
                 }
-                Text("Clear", style = PomoText.Small, color = TextMuted,
-                    modifier = Modifier.clip(RoundedCornerShape(99.dp)).clickable(role = Role.Button) { lines.clear() }.padding(horizontal = 10.dp, vertical = 12.dp))
                 Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(99.dp)).background(Green)
-                        .clickable(enabled = bmp != null && !saving, role = Role.Button) {
+                Text("Clear", style = PomoText.Small, color = if (lines.isEmpty()) TextMuted.copy(alpha = 0.4f) else TextMuted,
+                    modifier = Modifier.clip(RoundedCornerShape(99.dp)).border(1.dp, Separator, RoundedCornerShape(99.dp))
+                        .clickable(enabled = lines.isNotEmpty(), role = Role.Button) { lines.clear() }.padding(horizontal = 14.dp, vertical = 10.dp))
+            }
+            val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val down by press.collectIsPressedAsState()
+            val sc by androidx.compose.animation.core.animateFloatAsState(if (down) 0.97f else 1f, label = "addPress")
+            val ready = bmp != null && !saving
+            Box(Modifier.fillMaxWidth().padding(16.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .graphicsLayer { scaleX = sc; scaleY = sc }
+                        // A soft green glow under the button, so it reads as the way forward.
+                        .shadow(if (ready) 18.dp else 0.dp, RoundedCornerShape(28.dp), ambientColor = Green, spotColor = Green)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(if (ready) androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFF05EC8C), Color(0xFF02C977)))
+                            else androidx.compose.ui.graphics.SolidColor(Surface2))
+                        .clickable(interactionSource = press, indication = null, enabled = ready, role = Role.Button) {
                             val b = bmp ?: return@clickable
                             saving = true
                             // Flatten the lines into a copy of the picture and attach it.
@@ -147,9 +164,28 @@ fun MarkupScreen(path: String, onAdd: (QuickFile) -> Unit, onCancel: () -> Unit)
                                 cv.drawPath(ap, p)
                             }
                             onAdd(Attach.saveImage(ctx, out))
-                        }.padding(horizontal = 20.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Text("Add to chat", style = PomoText.BodyStrong, color = Color(0xFF04120C)) }
+                        }
+                        .semantics { contentDescription = if (lines.isEmpty()) "Add screenshot to chat" else "Add screenshot with drawing to chat" }
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val ink2 = if (ready) Color(0xFF04120C) else TextMuted
+                    // A small picture-into-chat mark: a rounded frame with an arrow rising out of it.
+                    Canvas(Modifier.size(20.dp)) {
+                        val w = 2.dp.toPx()
+                        drawRoundRect(ink2, topLeft = Offset(0f, size.height * 0.35f), size = androidx.compose.ui.geometry.Size(size.width, size.height * 0.65f),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()), style = Stroke(w))
+                        drawLine(ink2, Offset(size.width / 2, size.height * 0.75f), Offset(size.width / 2, 0f), w, StrokeCap.Round)
+                        drawLine(ink2, Offset(size.width / 2, 0f), Offset(size.width * 0.28f, size.height * 0.22f), w, StrokeCap.Round)
+                        drawLine(ink2, Offset(size.width / 2, 0f), Offset(size.width * 0.72f, size.height * 0.22f), w, StrokeCap.Round)
+                    }
+                    Spacer(Modifier.size(10.dp))
+                    Text(if (saving) "Adding..." else "Add to chat", style = PomoText.BodyStrong, color = ink2)
+                    if (lines.isNotEmpty() && !saving) {
+                        Spacer(Modifier.size(8.dp))
+                        Text("with drawing", style = PomoText.Small, color = ink2.copy(alpha = 0.7f))
+                    }
+                }
             }
         }
     }
