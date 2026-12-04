@@ -22,8 +22,8 @@ android {
         applicationId = "com.ajstudio.pomodecklauncher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.7"
+        versionCode = 19
+        versionName = "2.0-kiroween"
         // Off unless built with -PaiDiag=true: lets a signed release build log the AI lane trace (tag PomoAi). Never on by default.
         buildConfigField("boolean", "AI_DIAG", project.hasProperty("aiDiag").toString())
         buildConfigField("String", "FB_PROJECT_ID", prop("firebase.projectId"))

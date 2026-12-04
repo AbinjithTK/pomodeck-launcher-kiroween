@@ -11,6 +11,6 @@ inclusion: always
 - App icons are one-colour glyphs. Research: grayscale cuts screen time ~28-38 min/day.
 - Pomo: warm, brief, asks never orders, one or two sentences, never claims to be human or a doctor.
 - AI via Firebase AI Logic, PREFER_ON_DEVICE; the chip shows the real inferenceSource, never faked.
-- Usage data, notes and facts never leave the phone. Typed asks try the on-device model first; without one, Pomo asks "Send just this question?" and only Send sends that question plus goal text. Cloud steps in Working on send goal and step wording.
+- Usage data, notes and facts never leave the phone. Typed asks try the on-device model first; without one (or when it fails) the chat falls back to the cloud agent, which can use phone tools. The chat's cloud switch is on by default and can be turned off per chat. Only the message, any file the user attached and goal text are sent. Cloud steps in Working on send goal and step wording.
 - No third-party logos or brand names in UI copy, video or submission text.
 - Copy: plain words, no em dashes, no arrows.
