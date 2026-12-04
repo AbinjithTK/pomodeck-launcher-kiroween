@@ -125,7 +125,8 @@ private fun Ghost(
     onOpen: (AppEntry) -> Unit, onMenu: (AppEntry) -> Unit,
 ) {
     val context = LocalContext.current
-    val argb = TextMain.toArgb()
+    // The ghost is white, so the little icon on its belly is dark.
+    val argb = 0xFF1A1320.toInt()
     val icon by produceState<ImageBitmap?>(null, app.component, argb, original) {
         value = withContext(Dispatchers.Default) { Apps.icon(context, app, argb, original = original) }
     }
