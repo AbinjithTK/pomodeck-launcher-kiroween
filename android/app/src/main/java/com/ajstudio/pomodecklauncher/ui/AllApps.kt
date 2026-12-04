@@ -99,9 +99,14 @@ fun AllAppsSheet(
         val self = androidx.compose.ui.platform.LocalContext.current.packageName
         val all = remember(state.all, state.hidden) { state.all.filter { it.key !in state.hidden && it.component.packageName != self }.sortedBy { it.label.lowercase() } }
         val onHome = remember(state.apps, state.dock, state.favMode) { if (state.favMode) (state.apps + state.dock).toSet() else all.toSet() }
-        val results = remember(all, q, state.launches) { Finder.search(all, q, { state.launches[it.key] ?: 0 }) { it.label } }
+        // An app lives in one place: once it is on home or in the dock, the drawer list leaves it out. Search still finds
+        // every app, because a search is for finding, wherever the app sits.
+        val drawer = remember(all, onHome, state.favMode) { if (state.favMode) all.filter { it !in onHome } else all }
+        val results = remember(all, drawer, q, state.launches) {
+            if (q.isBlank()) drawer else Finder.search(all, q, { state.launches[it.key] ?: 0 }) { it.label }
+        }
         val plan = remember(q) { preview(q) }
-        val picks = remember(all, state.picks) { state.picks.mapNotNull { p -> all.firstOrNull { it.component.packageName == p } } }
+        val picks = remember(drawer, state.picks) { state.picks.mapNotNull { p -> drawer.firstOrNull { it.component.packageName == p } } }
 
         fun close() { q = ""; keyboard?.hide(); onClose() }
         // Pomo's bubble opens over the sheet: put the keyboard away so it is not in the way.
@@ -145,7 +150,8 @@ fun AllAppsSheet(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                if (q.isBlank() || "settings".contains(q.trim().lowercase()) || "deck".contains(q.trim().lowercase())) {
+                // PomoDeck's own Settings row only shows when someone searches for it; it lives in Pomo's hold menu.
+                if (q.isNotBlank() && ("settings".contains(q.trim().lowercase()) || "deck".contains(q.trim().lowercase()))) {
                     item(span = { GridItemSpan(state.look.columns) }) { PomoRow("Settings", "Look, Pomo, limits and privacy", "Open") { onOpenDeck() } }
                 }
                 if (q.isNotBlank()) {

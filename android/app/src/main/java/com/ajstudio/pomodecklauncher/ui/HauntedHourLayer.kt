@@ -19,6 +19,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -321,20 +328,69 @@ fun FilmGrain(time: State<Float>?, strength: () -> Float, animated: Boolean, mod
     }
 }
 
-/** The small pill at the top: when it ends (or the calm countdown), and the way out for tonight. */
+/**
+ * A small, quiet marker at the top while the hour runs: a moon in a thin ring that fills as the night passes, a softly
+ * pulsing live dot on the ring, and when it ends. One tap shows "Not tonight" for a few seconds, the way out.
+ * During a cool down it shows the calm countdown and the dot goes still.
+ */
 @Composable
-fun HauntedPill(text: String, onNotTonight: () -> Unit, modifier: Modifier = Modifier) {
+fun HauntedPill(
+    title: String, detail: String, progress: Float, calm: Boolean, onNotTonight: () -> Unit, modifier: Modifier = Modifier,
+) {
+    // A tap shows "Not tonight" for a few seconds; otherwise the marker stays small and quiet.
+    var open by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(open) { if (open) { delay(4_000); open = false } }
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "hh-live")
+    val beat by pulse.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween<Float>(1800, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
+        label = "beat",
+    )
+    val accent = if (calm) TextMuted else Green
     Row(
-        modifier.background(Surface1.copy(alpha = 0.94f), RoundedCornerShape(99.dp)).border(1.dp, Separator, RoundedCornerShape(99.dp))
-            .padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically,
+        modifier
+            .heightIn(min = 32.dp)
+            .background(Surface1.copy(alpha = 0.55f), RoundedCornerShape(99.dp))
+            .clickable(onClickLabel = "Show Not tonight") { if (!calm) open = !open }
+            .semantics { contentDescription = "$title. $detail" }
+            .padding(start = 8.dp, end = 12.dp)
+            .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = PomoText.Small, color = TextMuted, maxLines = 1)
-        Text("  \u00B7  ", style = PomoText.Small, color = TextMuted)
-        Box(
-            Modifier.heightIn(min = 36.dp).clickable(onClick = onNotTonight).padding(end = 14.dp)
-                .semantics { contentDescription = "Not tonight. Ends haunted hour until the next night." },
-            contentAlignment = Alignment.Center,
-        ) { Text(HauntedHour.NOT_TONIGHT, style = PomoText.Small.copy(fontWeight = FontWeight.SemiBold), color = Green, maxLines = 1) }
+        // A small moon inside a thin ring that fills as the night passes, with the live dot riding the ring.
+        androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
+            val r = size.minDimension / 2f
+            val sw = 1.5.dp.toPx()
+            drawCircle(Separator, r - sw / 2f, style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+            val p = progress.coerceIn(0f, 1f)
+            drawArc(
+                accent.copy(alpha = 0.9f), -90f, 360f * p, false,
+                topLeft = Offset(sw / 2f, sw / 2f), size = Size(size.width - sw, size.height - sw),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+            )
+            val mr = r * 0.48f
+            val moon = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, mr)) }
+            val bite = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(center.x + mr * 0.5f, center.y - mr * 0.4f), mr * 0.85f)) }
+            drawPath(androidx.compose.ui.graphics.Path().apply { op(moon, bite, androidx.compose.ui.graphics.PathOperation.Difference) }, TextMain.copy(alpha = 0.85f))
+            if (!calm) {
+                val a = Math.toRadians(-90.0 + 360.0 * p)
+                val d = Offset(center.x + (r - sw / 2f) * kotlin.math.cos(a).toFloat(), center.y + (r - sw / 2f) * sin(a).toFloat())
+                drawCircle(accent.copy(alpha = 0.4f * (1f - beat)), 2.dp.toPx() + 3.dp.toPx() * beat, d)
+                drawCircle(accent, 2.dp.toPx(), d)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(detail, style = PomoText.Small, color = TextMuted, maxLines = 1)
+        androidx.compose.animation.AnimatedVisibility(open && !calm) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(12.dp))
+                Box(
+                    Modifier.heightIn(min = 32.dp).clickable(onClick = { open = false; onNotTonight() })
+                        .semantics { contentDescription = "Not tonight. Ends haunted hour until the next night." },
+                    contentAlignment = Alignment.Center,
+                ) { Text(HauntedHour.NOT_TONIGHT, style = PomoText.Small.copy(fontWeight = FontWeight.SemiBold), color = Green, maxLines = 1) }
+            }
+        }
     }
 }
 

@@ -72,6 +72,17 @@ object HauntedHour {
     fun lengthText(minutes: Int): String { val m = clampLength(minutes); return if (m % 60 == 0) "${m / 60} h" else "${m / 60} h ${m % 60} min" }
     fun pillText(s: HauntedSettings) = "Haunted hour until ${endsAtText(s)}"
 
+    /** Minutes into tonight's window (0 at the start), from the local time of day. */
+    fun minutesIn(s: HauntedSettings, minuteOfDay: Int): Int { val f = s.fixed(); return ((minuteOfDay - f.startMinute) % 1440 + 1440) % 1440 }
+    /** How much of the window has passed, 0 to 1. */
+    fun progress(s: HauntedSettings, minuteOfDay: Int): Float = (minutesIn(s, minuteOfDay).toFloat() / s.fixed().lengthMinutes).coerceIn(0f, 1f)
+    /** The live card's second line, e.g. "Ends 05:30, 4 h 18 min left". */
+    fun liveDetail(s: HauntedSettings, minuteOfDay: Int): String {
+        val left = (s.fixed().lengthMinutes - minutesIn(s, minuteOfDay)).coerceAtLeast(0)
+        val l = if (left >= 60) "${left / 60} h ${left % 60} min" else "$left min"
+        return "Ends ${endsAtText(s)}, $l left"
+    }
+
     /** The start date of the night this instant falls in, or null when it is outside the window (skipped or not). */
     fun nightOf(s: HauntedSettings, now: Instant, zone: ZoneId): LocalDate? {
         val f = s.fixed()

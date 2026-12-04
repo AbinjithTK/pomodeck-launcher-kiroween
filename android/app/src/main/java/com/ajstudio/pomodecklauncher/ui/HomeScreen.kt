@@ -150,6 +150,10 @@ fun HomeScreen(
         value = System.currentTimeMillis()
     }
     val calm = state.hhCoolUntil > calmNow
+    // Minute of the day for the haunted hour card ("4 h 18 min left" and its bar); ticks once a minute while the hour is on.
+    val hhMinute by produceState(java.time.LocalTime.now().let { it.hour * 60 + it.minute }, hhOn) {
+        while (hhOn) { val t = java.time.LocalTime.now(); value = t.hour * 60 + t.minute; delay(((60 - t.second) * 1000L).coerceAtLeast(1000L)) }
+    }
     val covered by HomeCover.covered.collectAsState()
     val hhTime = rememberSceneTime(hhOn && !still && !covered && !state.editing, 0f, 16L)
     // The strength eases toward its target, so a cool down fades the haunting out and the build up fades it back in.
@@ -389,13 +393,20 @@ fun HomeScreen(
                 }
                 // Haunted hour: the ghosts of the page in view, drawn over the whole page area (never clipped by a section).
                 // The dock and the pill sit after this and draw and take touches above it.
-                val ghostPage = pager.currentPage
-                if (hhOn && ghostsAny && ghostPage < pages.size) {
-                    val gItems = remember(pages, ghostPage) { pages[ghostPage].filter { !com.ajstudio.pomodecklauncher.domain.HauntedHour.isEssential(it.label, it.component.packageName) } }
-                    HauntedGhosts(
-                        gItems, cols, cell, if (ghostPage == 0) clockH else 0.dp, hhTime, still, state.look.icons == IconStyle.ORIGINAL, ghostPage * 131L + 17L,
-                        onOpen = launch, onMenu = { hhMenu = it }, modifier = Modifier.fillMaxSize(),
-                    )
+                // Every page keeps its own ghosts on their own paths (keyed by page, so a swipe never restarts them), and each
+                // layer slides with the pager, so page 2 moves exactly like page 1 and nothing jumps while swiping.
+                if (hhOn && ghostsAny) for (gp in pages.indices) {
+                    if (kotlin.math.abs(gp - pager.currentPage) > 1) continue
+                    androidx.compose.runtime.key(gp) {
+                        val gItems = remember(pages, gp) { pages[gp].filter { !com.ajstudio.pomodecklauncher.domain.HauntedHour.isEssential(it.label, it.component.packageName) } }
+                        HauntedGhosts(
+                            gItems, cols, cell, if (gp == 0) clockH else 0.dp, hhTime, still, state.look.icons == IconStyle.ORIGINAL, gp * 131L + 17L,
+                            onOpen = launch, onMenu = { hhMenu = it },
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                translationX = (gp - pager.currentPage - pager.currentPageOffsetFraction) * size.width
+                            },
+                        )
+                    }
                 }
             }
             // No Search, Ask Pomo and Settings row: swipe up or down for all apps and search; chat and Settings live in Pomo's hold menu.
@@ -409,7 +420,11 @@ fun HomeScreen(
         WidgetSheets(widgets)
         WidgetNotice(widgets, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
         if (hhOn && !state.editing) HauntedPill(
-            if (calm) com.ajstudio.pomodecklauncher.domain.HauntedHour.calmText(state.hhCoolUntil, calmNow) else com.ajstudio.pomodecklauncher.domain.HauntedHour.pillText(state.hh), onHauntedNotTonight,
+            title = if (calm) "Calm for now" else "Haunted hour",
+            detail = if (calm) com.ajstudio.pomodecklauncher.domain.HauntedHour.calmText(state.hhCoolUntil, calmNow)
+                else "Until ${com.ajstudio.pomodecklauncher.domain.HauntedHour.endsAtText(state.hh)}",
+            progress = if (calm) 1f - (state.hhCoolUntil - calmNow) / 300_000f else com.ajstudio.pomodecklauncher.domain.HauntedHour.progress(state.hh, hhMinute),
+            calm = calm, onNotTonight = onHauntedNotTonight,
             Modifier.align(Alignment.TopCenter).statusBarsPadding(),
         )
         // Film grain: moving and a little stronger during haunted hour, faint and still on the normal graveyard home.
