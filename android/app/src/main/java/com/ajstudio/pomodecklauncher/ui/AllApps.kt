@@ -174,14 +174,7 @@ private fun Tile(
         if (pkg in state.haunted) HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still)
         else AppTile(app, showLabel = true, ghost = pkg in state.ghosts && !state.look.graveyard, grave = pkg in state.ghosts && state.look.graveyard, still = still,
             original = state.look.icons == com.ajstudio.pomodecklauncher.domain.IconStyle.ORIGINAL, halloween = state.look.halloween, onLongClick = { onLongPress(app) }) { open(app) }
-        // A visible button to put the app on home (no dragging from search). Only when home shows favourites.
-        if (state.favMode && !onHome) Box(
-            Modifier.align(Alignment.TopEnd).padding(top = 0.dp, end = 6.dp).size(26.dp)
-                .background(Green, androidx.compose.foundation.shape.CircleShape)
-                .clickable { onAddHome(app) }
-                .semantics { contentDescription = "Add ${app.label} to home" },
-            contentAlignment = Alignment.Center,
-        ) { Text("+", style = PomoText.BodyStrong, color = Bg) }
+        // No plus badge on the tiles: adding an app to home is in its long-press menu ("Add to home").
     }
 }
 

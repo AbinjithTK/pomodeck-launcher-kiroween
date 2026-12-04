@@ -49,6 +49,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -500,7 +502,29 @@ internal fun AppTile(
             Modifier.size(PlateSize)
                 .then(
                     when {
-                        graveNow -> Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF1D232C), Surface2)), shape).border(1.dp, Color(0xFF2A313B), shape)
+                        // A lighter, weathered stone than the plain tiles, a clear edge, a cross cut at the top, and earth at its foot.
+                        graveNow -> Modifier
+                            .drawBehind {
+                                val d = density
+                                // Mound of earth, a little wider than the stone, under it.
+                                drawOval(Color(0xFF0B0F0C), androidx.compose.ui.geometry.Offset(-5 * d, size.height - 9 * d), androidx.compose.ui.geometry.Size(size.width + 10 * d, 16 * d))
+                                drawOval(Color(0xFF16221A), androidx.compose.ui.geometry.Offset(-2 * d, size.height - 7 * d), androidx.compose.ui.geometry.Size(size.width + 4 * d, 10 * d))
+                            }
+                            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF3B434E), Color(0xFF262C35), Color(0xFF1A1F26))), shape)
+                            .border(1.5.dp, Color(0xFF59626F), shape)
+                            .drawWithContent {
+                                drawContent()
+                                val d = density; val cx = size.width / 2; val cy = 11 * d
+                                val cut = Color(0xFF12161C)
+                                drawLine(cut, androidx.compose.ui.geometry.Offset(cx, cy - 5 * d), androidx.compose.ui.geometry.Offset(cx, cy + 6 * d), strokeWidth = 2.2f * d)
+                                drawLine(cut, androidx.compose.ui.geometry.Offset(cx - 4 * d, cy - 1.5f * d), androidx.compose.ui.geometry.Offset(cx + 4 * d, cy - 1.5f * d), strokeWidth = 2.2f * d)
+                                // A crack down one side.
+                                val crack = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(size.width * 0.80f, size.height * 0.30f); lineTo(size.width * 0.74f, size.height * 0.48f)
+                                    lineTo(size.width * 0.82f, size.height * 0.62f); lineTo(size.width * 0.77f, size.height * 0.80f)
+                                }
+                                drawPath(crack, cut, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f * d))
+                            }
                         morph > 0f -> Modifier.background(Surface2.copy(alpha = Surface2.alpha * (1f - morph)), shape)
                         ghost && halloween -> Modifier.border(1.5.dp, TextMuted, shape)
                         heavyNow -> Modifier.background(Surface2, shape).border(1.5.dp, PomoRed, shape)
@@ -511,12 +535,13 @@ internal fun AppTile(
             contentAlignment = Alignment.Center,
         ) {
             if (morph > 0f) IconToGhost(icon, morph, iconSize = 34.dp, box = PlateSize, original = original)
-            else if (graveNow) Box(Modifier.padding(top = 5.dp)) {
-                carveShadow?.let { Image(it, contentDescription = null, modifier = Modifier.offset(y = (-1).dp).size(32.dp)) }
-                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(if (original) 42.dp else 32.dp)) }
+            else if (graveNow) Box(Modifier.padding(top = 14.dp)) {
+                carveShadow?.let { Image(it, contentDescription = null, modifier = Modifier.offset(y = (-1).dp).size(28.dp)) }
+                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(if (original) 34.dp else 28.dp)) }
             }
             else icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(if (original) 46.dp else 34.dp)) }
-            if ((haunted || graveNow) && morph == 0f) GhostSprite(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).size(20.dp))
+            if (haunted && morph == 0f) GhostSprite(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).size(20.dp))
+            if (graveNow) GhostSprite(Modifier.align(Alignment.TopEnd).offset(8.dp, (-8).dp).size(24.dp))
         }
         // Today's time on screen: a short line under the icon, longer the more it was used. Red when it is a lot.
         if (usage != null && usage > 0.02f && morph == 0f) {
