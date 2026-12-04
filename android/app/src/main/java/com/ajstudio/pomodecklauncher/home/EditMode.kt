@@ -181,7 +181,8 @@ class LiftBridge {
 
 /** What edit mode can do to sections. Each one is saved with the layout Undo by the view model. */
 class SectionOps(
-    val create: (String) -> Unit, val delete: (Int) -> Unit,
+    /** Name and the packages picked for it (a new section starts with at least two apps). */
+    val create: (String, List<String>) -> Unit, val delete: (Int) -> Unit,
     /** Section index and -1 (up) or 1 (down). */
     val move: (Int, Int) -> Unit,
     /** Package of the dragged app, section index. */
@@ -267,6 +268,9 @@ fun EditHome(
     val secsRef by rememberUpdatedState(secsNow)
     var renaming by remember { mutableStateOf<Int?>(null) }
     var creating by remember { mutableStateOf(false) }
+    // "New section" first asks for the apps that go in it: at least two, then a name. The section and its row appear together.
+    var picking by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(emptySet<String>()) }
     // The section an icon is being dragged over (it lights up), or -1.
     var hoverSec by remember { mutableIntStateOf(-1) }
     val pager = rememberPagerState { pagesNow.size + extraPages }
@@ -431,7 +435,7 @@ fun EditHome(
         }
     }
 
-    if (creating) com.ajstudio.pomodecklauncher.ui.RenameSectionDialog("", { sectionOps?.create?.invoke(it); creating = false }, { creating = false }, "New section")
+    if (creating) com.ajstudio.pomodecklauncher.ui.RenameSectionDialog("", { sectionOps?.create?.invoke(it, picked.toList()); creating = false; picking = false; picked = emptySet() }, { creating = false }, "New section")
     renaming?.let { k -> secsNow.getOrNull(k)?.let { s ->
         com.ajstudio.pomodecklauncher.ui.RenameSectionDialog(s.name, { onRenameSection(k, it); renaming = null }, { renaming = null })
     } }
@@ -510,8 +514,18 @@ fun EditHome(
                                 ) {
                                     // The place it will land: a faint outline while the icon floats above.
                                     if (lifted) Box(Modifier.padding(top = 2.dp).size(com.ajstudio.pomodecklauncher.ui.PlateSize).border(1.5.dp, Green.copy(alpha = 0.55f), RoundedCornerShape(com.ajstudio.pomodecklauncher.ui.PlateRadius)))
-                                    else AppTile(app, showLabel = true, ghost = false, still = true, original = original, halloween = false,
-                                        haunted = app.component.packageName in state.haunted) {}
+                                    else {
+                                        val pkg = app.component.packageName
+                                        AppTile(app, showLabel = true, ghost = false, still = true, original = original, halloween = false,
+                                            haunted = pkg in state.haunted) { if (picking) picked = if (pkg in picked) picked - pkg else picked + pkg }
+                                        // While picking apps for a new section: a green check on each chosen app.
+                                        if (picking) Box(
+                                            Modifier.align(Alignment.TopEnd).padding(top = 0.dp, end = 6.dp).size(22.dp)
+                                                .background(if (pkg in picked) Green else Surface2, RoundedCornerShape(99.dp))
+                                                .border(1.5.dp, if (pkg in picked) Green else TextMuted, RoundedCornerShape(99.dp)),
+                                            contentAlignment = Alignment.Center,
+                                        ) { if (pkg in picked) Text("\u2713", style = PomoText.Small, color = Bg) }
+                                    }
                                 }
                             }
                         }
@@ -520,7 +534,19 @@ fun EditHome(
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Bg.copy(alpha = 0.85f)), horizontalAlignment = Alignment.CenterHorizontally) {
                     PageDots(pagesNow.size + extraPages, pager.currentPage)
-                    if (bar != null) bar() else Row(Modifier.height(52.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                    if (picking) Row(Modifier.height(52.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (picked.size < 2) "Pick at least two apps" else "${picked.size} apps picked", style = PomoText.Small, color = TextMuted, maxLines = 1)
+                        Text(
+                            "Cancel", style = PomoText.Body, color = TextMuted, maxLines = 1,
+                            modifier = Modifier.clickable { picking = false; picked = emptySet() }.padding(horizontal = 10.dp, vertical = 13.dp),
+                        )
+                        val ready = picked.size >= 2
+                        Text(
+                            "Make section", style = PomoText.BodyStrong, color = if (ready) Bg else TextMuted, maxLines = 1,
+                            modifier = Modifier.background(if (ready) Green else Surface2, RoundedCornerShape(99.dp))
+                                .clickable(enabled = ready) { creating = true }.padding(horizontal = 16.dp, vertical = 13.dp),
+                        )
+                    } else if (bar != null) bar() else Row(Modifier.height(52.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                         if (addWidget != null) Text(
                             "Add a widget", style = PomoText.Body, color = Green, maxLines = 1,
                             modifier = Modifier.background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Green, RoundedCornerShape(99.dp))
@@ -530,7 +556,7 @@ fun EditHome(
                         if (sectionOps != null && sectionsMode) Text(
                             "New section", style = PomoText.Body, color = Green, maxLines = 1,
                             modifier = Modifier.background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Green, RoundedCornerShape(99.dp))
-                                .clickable { creating = true }.padding(horizontal = 12.dp, vertical = 13.dp),
+                                .clickable { picking = true; picked = emptySet() }.padding(horizontal = 12.dp, vertical = 13.dp),
                         )
                         Text(
                             "Done", style = PomoText.BodyStrong, color = Bg,

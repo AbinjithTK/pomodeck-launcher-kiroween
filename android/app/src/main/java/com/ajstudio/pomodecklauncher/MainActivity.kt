@@ -206,7 +206,7 @@ class MainActivity : ComponentActivity() {
                 edit = remember { com.ajstudio.pomodecklauncher.home.EditActions(start = { vm.setEditing(true) }, commit = vm::commitLayout, undo = vm::undoLayout, done = { vm.setEditing(false) }, caps = vm::setCaps) },
                 onRenameSection = { i, n -> vm.sectionTell(vm.renameSection(i, n)) },
                 sectionOps = remember { com.ajstudio.pomodecklauncher.home.SectionOps(
-                    create = { vm.sectionTell(vm.createSection(it)) }, delete = { vm.sectionTell(vm.deleteSection(it)) },
+                    create = { n, p -> vm.sectionTell(vm.createSection(n, p)) }, delete = { vm.sectionTell(vm.deleteSection(it)) },
                     move = { i, d -> vm.sectionTell(vm.moveSection(i, d)) }, drop = { p, k -> vm.sectionTell(vm.dropOnSection(p, k)) }) },
             )
             com.ajstudio.pomodecklauncher.ui.GhostTourScreen(obVm)
