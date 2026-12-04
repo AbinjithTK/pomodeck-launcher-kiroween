@@ -37,6 +37,13 @@ object Ghosts {
         val kept = keptSet(c)
         val pm = c.packageManager
         val cutoff = now - GHOST_AFTER_DAYS * DAY
+        // Only judge once the phone has kept usage history for longer than the cut-off. A new phone, a reset or a fresh
+        // Usage access grant has days of history at most, and every app would look unused.
+        // The oldest real open of any app is the proof; a bucket's start time is not, it can predate any data.
+        // Only apps the person can open count; a system setup service can show an old open on a phone nobody has used.
+        val own = apps.map { it.component.packageName }.toSet()
+        val since = stats.filterKeys { it in own && it != c.packageName }.values.map { it.lastTimeUsed }.filter { it > 0L }.minOrNull() ?: now
+        if (!com.ajstudio.pomodecklauncher.domain.Graveyard.historyLongEnough(since, now)) return emptyMap()
         val out = HashMap<String, Long>()
         for (app in apps) {
             val pkg = app.component.packageName

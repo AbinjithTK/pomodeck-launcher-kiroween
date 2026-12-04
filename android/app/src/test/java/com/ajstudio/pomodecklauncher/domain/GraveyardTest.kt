@@ -11,6 +11,12 @@ class GraveyardTest {
     private val day = Graveyard.DAY_MS
     private val now = 1_000L * day
 
+    @Test fun noGravesUntilHistoryIsLongEnough() {
+        assertFalse(Graveyard.historyLongEnough(now - 3 * day, now)) // a new phone: every app would look unused
+        assertTrue(Graveyard.historyLongEnough(now - 21 * day, now))
+        assertTrue(Graveyard.historyLongEnough(now - 300 * day, now))
+    }
+
     @Test fun sizeTextReadsPlainly() {
         assertNull(Graveyard.sizeText(-1))
         assertEquals("1 KB", Graveyard.sizeText(10))

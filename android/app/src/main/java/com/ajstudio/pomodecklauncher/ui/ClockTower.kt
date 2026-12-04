@@ -53,25 +53,24 @@ private val Seam = Color(0xFF080A0D)
 private val Edge = Color(0xFF323A45)
 private val Bone = Color(0xFFD8DDE3)
 
-/** Where the parts sit, as shares of the tower's box. The text overlay and the drawing both read these. */
+/** Where the parts sit, as shares of the box. The drawing and the text beside it both read these. */
 private object Shape {
-    const val FACE_X = 0.205f   // centre of the clock face
-    const val FACE_Y = 0.47f
-    const val FACE_R = 0.34f    // of the box height
-    const val SHAFT_X0 = 0.335f // shaft from the clock storey to the broken base
-    const val SHAFT_X1 = 0.90f
-    const val SHAFT_Y = 0.50f
-    const val SHAFT_HALF = 0.19f
-    const val GROUND_Y = 0.86f
+    const val ART_W = 0.60f     // the tower takes the left part; the time sits to its right
+    const val ORIGIN_X = 0.03f  // the broken end, on the left
+    const val ORIGIN_Y = 0.48f
+    const val LEN = 0.56f       // of the box width: only the top of the tower, snapped off
+    const val THICK = 0.40f     // of the box height
+    const val TILT = 8f         // degrees: it fell to the right and the roof dips into the grass
+    const val GROUND_Y = 0.84f
 }
 
 /**
- * The time on home, as a broken clock tower lying on its side. The roof points left, the clock storey sits at the top left,
- * and the shaft runs right to a snapped base in rubble. The clock face came loose and hangs upright, so it reads the right way.
+ * The time on home, as the top of a clock tower that snapped off and fell to the right.
+ * The broken end lies on the left among rubble, the clock storey sits in the middle, and the roof dips into the grass.
  *
  * Everything in the app that runs on a clock shows on it. A focus round is a green ring around the face that drains as the
- * round runs. Task timers are small green marks on the rim where they end. The next alarm is a pale mark. The digital time is
- * cut into the shaft, with a line under it for the focus end, the next timer, the alarm or the date.
+ * round runs. Task timers are small green marks on the rim where they end. The next alarm is a pale mark. The time in digits
+ * sits beside it, with a line under it for the focus end, the next timer, the alarm or the date.
  *
  * The lamp behind the face flickers like a failing bulb, burns steady during focus, and beats in a timer's last minute.
  * Moths circle it, fog drifts across the ground, and the second hand ticks and now and then stalls.
@@ -109,133 +108,102 @@ fun ClockTower(
             val ms = if (animate) System.currentTimeMillis() else nowMs
             drawScene(t, ms, zone, marks, if (animate) Tower.lamp(marks, ms, t) else 0.35f, animate)
         }
-        // The digital time, cut into the shaft. Real text, so it is sharp and full contrast.
-        val shaftLeft = w * (Shape.SHAFT_X0 + 0.045f)
-        val shaftTop = h * (Shape.SHAFT_Y - Shape.SHAFT_HALF)
-        Text(
-            digital, color = Color(0xFFE8EAED), maxLines = 1,
-            style = PomoText.Display.copy(shadow = androidx.compose.ui.graphics.Shadow(Color.Black, Offset(0f, -2f), 0f)),
-            modifier = Modifier.offset(x = shaftLeft, y = shaftTop + (h * (2 * Shape.SHAFT_HALF) - 52.dp) / 2),
-        )
-        if (line != null) Text(
-            line, color = if (focusing) Glow.copy(alpha = 0.9f) else TextMuted, maxLines = 1, style = PomoText.Small,
-            modifier = Modifier.offset(x = shaftLeft + 2.dp, y = h * (Shape.GROUND_Y - 0.02f)),
-        )
+        androidx.compose.foundation.layout.Column(Modifier.offset(x = w * (Shape.ART_W + 0.03f), y = h * 0.18f)) {
+            Text(digital, style = PomoText.Display, color = Color(0xFFE8EAED), maxLines = 1)
+            if (line != null) Text(line, color = if (focusing) Glow.copy(alpha = 0.9f) else TextMuted, maxLines = 1, style = PomoText.Small)
+        }
     }
 }
 
 private fun DrawScope.drawScene(t: Float, nowMs: Long, zone: ZoneId, m: TowerMarks, lamp: Float, moving: Boolean) {
-    val w = size.width; val h = size.height; val d = density
-    val face = Offset(w * Shape.FACE_X, h * Shape.FACE_Y)
-    val r = h * Shape.FACE_R
+    val d = density
+    val aw = size.width * Shape.ART_W; val h = size.height
     val groundY = h * Shape.GROUND_Y
+    val len = size.width * Shape.LEN
+    val thick = h * Shape.THICK
+    val origin = Offset(size.width * Shape.ORIGIN_X, h * Shape.ORIGIN_Y)
+    val shaftEnd = len * 0.30f
+    val clockEnd = len * 0.66f
+    val ch = thick / 2 * 1.18f
+    val rad = Shape.TILT * PI.toFloat() / 180f
+    val faceLocal = (shaftEnd + clockEnd) / 2
+    val face = origin + Offset(cos(rad), sin(rad)) * faceLocal
+    val r = ch * 0.80f
 
-    // Light from the lamp, far and soft, then the ground the tower fell on.
-    drawCircle(Brush.radialGradient(listOf(Glow.copy(alpha = 0.10f * lamp), Color.Transparent), face, r * 3.2f), r * 3.2f, face)
-    drawOval(Brush.verticalGradient(listOf(Color(0xFF10141A), Color(0x00040507)), groundY - 8 * d, groundY + 18 * d),
-        Offset(-w * 0.04f, groundY - 8 * d), Size(w * 1.02f, 26 * d))
-    drawOval(Brush.radialGradient(listOf(Glow.copy(alpha = 0.20f * lamp), Color.Transparent), Offset(face.x, groundY), w * 0.22f),
-        Offset(face.x - w * 0.22f, groundY - 9 * d), Size(w * 0.44f, 20 * d))
+    // The ground it fell on: a low dark mound, a little lighter at its crest.
+    drawOval(Brush.verticalGradient(listOf(Color(0xFF0E1216), Color(0xFF050608)), groundY - 6 * d, groundY + 14 * d),
+        Offset(0f, groundY - 6 * d), Size(aw * 1.02f, 22 * d))
+    // Light from the lamp, spilled on the ground under the clock.
+    drawOval(Brush.radialGradient(listOf(Glow.copy(alpha = 0.22f * lamp), Color.Transparent), Offset(face.x, groundY), aw * 0.32f),
+        Offset(face.x - aw * 0.32f, groundY - 10 * d), Size(aw * 0.64f, 22 * d))
+    // Rubble from the break, on the left.
+    rubble(aw * 0.03f, groundY - 2 * d, 5.5f * d, 20f)
+    rubble(aw * 0.11f, groundY + 1 * d, 3.8f * d, -15f)
+    rubble(aw * 0.19f, groundY - 1 * d, 2.8f * d, 40f)
+    rubble(aw * 0.97f, groundY + 1 * d, 2.6f * d, 10f)
 
-    // Rubble past the broken base, and a little at the roof.
-    rubble(w * 0.93f, groundY - 4 * d, 6.5f * d, 18f)
-    rubble(w * 0.975f, groundY - 1 * d, 4.2f * d, -24f)
-    rubble(w * 0.895f, groundY + 2 * d, 3.4f * d, 50f)
-    rubble(w * 0.02f, groundY - 1 * d, 3.0f * d, 12f)
+    translate(origin.x, origin.y) { rotate(Shape.TILT, Offset.Zero) { towerTop(len, thick, shaftEnd, clockEnd, ch) } }
 
-    shaft()
-    clockStorey(face, r)
-    roof(face, r)
     clockFace(face, r, nowMs, zone, m, lamp, moving)
 
-    // The lamp's halo over the stone, then the moths that live in it.
-    drawCircle(Brush.radialGradient(listOf(Glow.copy(alpha = 0.32f * lamp), Glow.copy(alpha = 0.07f * lamp), Color.Transparent), face, r * 1.6f), r * 1.6f, face)
+    // A pale glow round the face, the brightest thing in the corner, and the moths that live in it.
+    drawCircle(Brush.radialGradient(listOf(Glow.copy(alpha = 0.45f * lamp), Glow.copy(alpha = 0.09f * lamp), Color.Transparent), face, r * 1.9f), r * 1.9f, face)
     if (moving) for (i in 0 until 2) {
         val a = t * (1.3f + i * 0.4f) + i * 2.6f
-        val p = face + Offset(cos(a) * r * (1.25f + 0.15f * sin(t * 2.1f + i)), sin(a * 1.3f) * r * 0.9f)
+        val p = face + Offset(cos(a) * r * (1.35f + 0.15f * sin(t * 2.1f + i)), sin(a * 1.3f) * r * 1.0f)
         moth(p, t * 22f + i, 0.55f)
     }
 
-    // Fog: soft banks drifting slowly sideways, thickest along the ground.
+    // Fog: three soft banks, very faint, drifting slowly sideways, and a wisp now and then.
     fun drift(speed: Float, ph: Float, amp: Float) = if (moving) sin(t * speed + ph) * amp * d else 0f
-    fogBank(w * 0.28f + drift(0.08f, 0f, 14f), groundY - 2 * d, w * 0.34f, 10 * d, 0.075f)
-    fogBank(w * 0.70f + drift(0.06f, 2f, 18f), groundY + 3 * d, w * 0.36f, 9 * d, 0.065f)
-    fogBank(w * 0.48f + drift(0.045f, 4f, 22f), groundY - 14 * d, w * 0.30f, 6 * d, 0.035f)
-    // One thin wisp that crosses the whole tower every half minute or so.
+    fogBank(aw * 0.30f + drift(0.09f, 0f, 10f), groundY - 4 * d, aw * 0.42f, 9 * d, 0.07f)
+    fogBank(aw * 0.72f + drift(0.07f, 2f, 12f), groundY + 2 * d, aw * 0.38f, 8 * d, 0.06f)
+    fogBank(aw * 0.50f + drift(0.05f, 4f, 14f), groundY - 16 * d, aw * 0.30f, 6 * d, 0.035f)
     if (moving) {
         val u = (t % 34f) / 34f
         val a = if (u < 0.15f) u / 0.15f else if (u > 0.85f) (1f - u) / 0.15f else 1f
-        fogBank(-w * 0.2f + u * w * 1.4f, h * 0.40f + sin(t * 0.3f) * 6 * d, w * 0.18f, 5 * d, 0.05f * a)
+        fogBank(-aw * 0.2f + u * aw * 1.4f, h * 0.42f + sin(t * 0.3f) * 6 * d, aw * 0.20f, 5 * d, 0.045f * a)
     }
 }
 
-/** The shaft lying along the ground: dressed stone, two dark arched windows, a crack, a snapped base on the right. */
-private fun DrawScope.shaft() {
-    val w = size.width; val h = size.height; val d = density
-    val x0 = w * Shape.SHAFT_X0; val x1 = w * Shape.SHAFT_X1
-    val top = h * (Shape.SHAFT_Y - Shape.SHAFT_HALF); val bot = h * (Shape.SHAFT_Y + Shape.SHAFT_HALF)
-    val half = (bot - top) / 2
-    drawRoundRect(Color(0xAA000000), Offset(x0, top + 6 * d), Size(x1 - x0, bot - top), CornerRadius(2 * d))
-    val body = Path().apply {
-        moveTo(x0, top); lineTo(x1 - 6 * d, top); lineTo(x1, top + half * 0.35f); lineTo(x1 - 5 * d, top + half * 0.75f)
-        lineTo(x1 + 2 * d, top + half * 1.2f); lineTo(x1 - 7 * d, top + half * 1.6f); lineTo(x1 - 2 * d, bot); lineTo(x0, bot); close()
-    }
-    drawPath(body, Brush.verticalGradient(listOf(StoneLight, StoneMid, StoneDark), top, bot))
-    // Stone courses: vertical joints, offset each row of the two rows.
-    var x = x0 + 14 * d; var k = 0
-    while (x < x1 - 10 * d) {
-        drawLine(Seam, Offset(x, top), Offset(x, top + half), strokeWidth = 0.9f * d)
-        drawLine(Seam, Offset(x + 9 * d, top + half), Offset(x + 9 * d, bot), strokeWidth = 0.9f * d)
-        x += 18 * d; k++
-    }
-    drawLine(Seam, Offset(x0, top + half), Offset(x1 - 4 * d, top + half), strokeWidth = 0.8f * d)
-    drawLine(Edge, Offset(x0, top), Offset(x1 - 6 * d, top), strokeWidth = 1 * d)
-    // Moss along the lower edge, barely green.
-    for (i in 0 until 9) {
-        val mx = x0 + (x1 - x0) * (0.05f + i * 0.105f)
-        drawOval(Color(0xFF0E1A12), Offset(mx, bot - 3 * d), Size(10 * d + (i % 3) * 4 * d, 4 * d))
-    }
-    // A crack running across the shaft near the base.
-    val cx = x0 + (x1 - x0) * 0.78f
-    val crack = Path().apply { moveTo(cx, top); lineTo(cx + 4 * d, top + half * 0.6f); lineTo(cx - 2 * d, top + half * 1.1f); lineTo(cx + 3 * d, bot) }
-    drawPath(crack, Seam, style = Stroke(1.3f * d, cap = StrokeCap.Round))
-    // Broken inside of the base: darker, with a lit edge.
-    drawLine(Edge, Offset(x1 - 6 * d, top), Offset(x1, top + half * 0.35f), strokeWidth = 1 * d)
-}
-
-/** The wider storey that held the clock, with a ledge on each side. */
-private fun DrawScope.clockStorey(face: Offset, r: Float) {
+/** The top of the tower in its own frame: x from the snapped end (0) to the roof tip ([len]); y across its width. */
+private fun DrawScope.towerTop(len: Float, thick: Float, shaftEnd: Float, clockEnd: Float, ch: Float) {
     val d = density
-    val left = face.x - r * 1.18f; val right = face.x + r * 1.18f
-    val top = face.y - r * 1.22f; val bot = face.y + r * 1.22f
-    drawRoundRect(Color(0xAA000000), Offset(left + 3 * d, top + 6 * d), Size(right - left, bot - top), CornerRadius(3 * d))
-    drawRoundRect(Brush.verticalGradient(listOf(StoneLight, StoneMid, StoneDark), top, bot), Offset(left, top), Size(right - left, bot - top), CornerRadius(3 * d))
-    drawRoundRect(Edge, Offset(left, top), Size(right - left, bot - top), CornerRadius(3 * d), style = Stroke(1 * d))
-    drawRect(Edge, Offset(right - 3 * d, top), Size(3 * d, bot - top))
-    // Corner stones.
-    for (yy in floatArrayOf(top + 4 * d, bot - 12 * d)) for (xx in floatArrayOf(left + 4 * d, right - 15 * d)) {
-        drawRoundRect(Color(0xFF1F252D), Offset(xx, yy), Size(11 * d, 8 * d), CornerRadius(1.5f * d))
+    val half = thick / 2
+    // Shadow on the grass.
+    drawRoundRect(Color(0x99000000), Offset(4 * d, -half + 5 * d), Size(clockEnd - 2 * d, thick), CornerRadius(2 * d))
+    // A short piece of shaft, snapped off in a jagged edge.
+    val shaft = Path().apply {
+        moveTo(3 * d, -half); lineTo(shaftEnd, -half); lineTo(shaftEnd, half); lineTo(4 * d, half)
+        lineTo(0f, half * 0.55f); lineTo(5 * d, half * 0.2f); lineTo(1 * d, -half * 0.15f); lineTo(6 * d, -half * 0.5f); close()
     }
+    drawPath(shaft, Brush.verticalGradient(listOf(StoneLight, StoneDark), -half, half))
+    var x = 10 * d; var row = 0
+    while (x < shaftEnd - 2 * d) {
+        drawLine(Seam, Offset(x, -half), Offset(x, half), strokeWidth = 0.9f * d)
+        val mid = if (row % 2 == 0) -half * 0.05f else half * 0.05f
+        drawLine(Seam, Offset(x - 7 * d, mid), Offset(x, mid), strokeWidth = 0.7f * d)
+        x += 8 * d; row++
+    }
+    drawRoundRect(Color(0xFF07090C), Offset(shaftEnd * 0.55f - 3.5f * d, -2.2f * d), Size(7 * d, 4.4f * d), CornerRadius(2.2f * d))
+    val crack = Path().apply {
+        moveTo(shaftEnd * 0.30f, -half); lineTo(shaftEnd * 0.36f, -half * 0.35f); lineTo(shaftEnd * 0.28f, half * 0.1f); lineTo(shaftEnd * 0.34f, half * 0.7f)
+    }
+    drawPath(crack, Seam, style = Stroke(1.1f * d, cap = StrokeCap.Round))
+    drawLine(Edge, Offset(5 * d, -half), Offset(shaftEnd, -half), strokeWidth = 0.8f * d)
+    // The clock storey: a slightly wider block with a ledge each side.
+    drawRect(Brush.verticalGradient(listOf(StoneLight, StoneDark), -ch, ch), Offset(shaftEnd, -ch), Size(clockEnd - shaftEnd, ch * 2))
+    drawRect(Edge, Offset(shaftEnd, -ch), Size(2 * d, ch * 2))
+    drawRect(Edge, Offset(clockEnd - 2 * d, -ch), Size(2 * d, ch * 2))
+    // Roof: a pointed spire, its tip chipped, resting in the grass.
+    val roof = Path().apply {
+        moveTo(clockEnd, -ch * 1.05f); lineTo(len - 3 * d, -2 * d); lineTo(len, 1.5f * d); lineTo(len - 4 * d, 3 * d); lineTo(clockEnd, ch * 1.05f); close()
+    }
+    drawPath(roof, Brush.verticalGradient(listOf(Color(0xFF1B2027), Color(0xFF0D1014)), -ch, ch))
+    drawLine(Seam, Offset(clockEnd, 0f), Offset(len - 4 * d, 0.5f * d), strokeWidth = 0.8f * d)
 }
 
-/** The spire, pointing left along the ground, its tip chipped off. */
-private fun DrawScope.roof(face: Offset, r: Float) {
-    val d = density
-    val base = face.x - r * 1.18f
-    val tip = (base - r * 1.55f).coerceAtLeast(2 * d)
-    val p = Path().apply {
-        moveTo(base, face.y - r * 1.28f); lineTo(tip + 5 * d, face.y - 2 * d); lineTo(tip, face.y + 2 * d)
-        lineTo(tip + 6 * d, face.y + 5 * d); lineTo(base, face.y + r * 1.28f); close()
-    }
-    drawPath(Path().apply { addPath(p, Offset(2 * d, 5 * d)) }, Color(0xAA000000))
-    drawPath(p, Brush.verticalGradient(listOf(Color(0xFF1E232B), Color(0xFF0C0F13)), face.y - r * 1.3f, face.y + r * 1.3f))
-    // Slate lines.
-    for (i in 1..3) {
-        val f = i / 4f
-        val x = base - (base - tip) * f
-        drawLine(Seam, Offset(x, face.y - r * 1.28f * (1 - f)), Offset(x, face.y + r * 1.28f * (1 - f)), strokeWidth = 0.8f * d)
-    }
-}
+
 
 /** The face: cracked glass over a dark dial, numerals as marks, the focus ring, timer and alarm marks, and the hands. */
 private fun DrawScope.clockFace(c: Offset, r: Float, nowMs: Long, zone: ZoneId, m: TowerMarks, lamp: Float, moving: Boolean) {

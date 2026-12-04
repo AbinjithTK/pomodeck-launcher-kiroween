@@ -55,6 +55,9 @@ object Graveyard {
         return lastUsed < cutoff
     }
 
+    /** True when the phone's usage history reaches back past the cut-off, so "not opened in 21 days" is known, not guessed. */
+    fun historyLongEnough(earliest: Long, now: Long): Boolean = earliest <= now - UNUSED_DAYS * DAY_MS
+
     fun daysSince(lastUsed: Long, now: Long): Int? =
         if (lastUsed <= 0L) null else ((now - lastUsed) / DAY_MS).toInt().coerceAtLeast(0)
 
