@@ -7,11 +7,14 @@ package com.ajstudio.pomodecklauncher.home
  * currently sits in. When the app is first haunted its icon turns into the ghost at the start. No shake, no bounce.
  */
 object GhostTravel {
-    const val MS = 1700
-    const val DWELL = 250
-    private const val TURN_END = 0.30f
+    const val MS = 1400
+    const val DWELL = 160
+    private const val TURN_END = 0.18f
 
     private fun smooth(f: Float): Float { val c = f.coerceIn(0f, 1f); return c * c * (3f - 2f * c) }
+
+    /** The first leg leaves at full speed and slows into its stop, so the ghost answers the tap on the same frame. */
+    private fun launch(f: Float): Float { val c = 1f - f.coerceIn(0f, 1f); return 1f - c * c * c }
 
     /** Time of one drift leg between two stops. */
     fun legMs(peeks: Int) = (MS - DWELL * peeks) / (peeks + 1)
@@ -37,9 +40,10 @@ object GhostTravel {
         val a = at(path, t - 20, cols); val b = at(path, t + 20, cols)
         val vx = b.first - a.first
         val speed = kotlin.math.sqrt(vx * vx + (b.second - a.second) * (b.second - a.second))
-        val fly = (speed / 0.08f).coerceIn(0f, 1f)
         val bank = (vx * 40f).coerceIn(-BANK_MAX, BANK_MAX)
-        val bob = kotlin.math.sin(t / 95.0).toFloat() * BOB_CELLS * fly
+        // The bob keeps going through the pauses, so the ghost hovers over a stop instead of freezing there.
+        val env = if (t <= 0 || t >= MS) 0f else kotlin.math.sin(Math.PI * t / MS).toFloat()
+        val bob = kotlin.math.sin(t / 85.0).toFloat() * BOB_CELLS * env * (0.6f + 0.4f * (speed / 0.08f).coerceIn(0f, 1f))
         val u = ((t - MS).toFloat() / LAND_MS).coerceIn(0f, 1f)
         val squash = if (t < MS) 0f else kotlin.math.sin(Math.PI * u).toFloat() * 0.1f
         return Pose(x, y, bank, bob, 1f + squash * 0.8f, 1f - squash)
@@ -57,7 +61,7 @@ object GhostTravel {
         var rest = t.coerceAtLeast(0)
         for (k in 0 until path.size - 1) {
             if (rest < leg) {
-                val p = smooth(rest.toFloat() / leg)
+                val p = if (k == 0) launch(rest.toFloat() / leg) else smooth(rest.toFloat() / leg)
                 val a = path[k]; val b = path[k + 1]
                 val dx = (b.first - a.first).toFloat(); val dy = (b.second - a.second).toFloat()
                 val len = kotlin.math.sqrt(dx * dx + dy * dy)

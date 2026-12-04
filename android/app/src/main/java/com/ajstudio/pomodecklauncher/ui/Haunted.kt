@@ -115,7 +115,7 @@ fun HauntedTile(
     // Tapping answers with a small hop, so a tap is always seen (also in All apps). Nothing travels.
     fun hop() = scope.launch {
         if (still) return@launch
-        bump.animateTo(0.88f, tween(80)); bump.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
+        bump.snapTo(0.9f); bump.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
     }
     fun rest() = scope.launch { dim.animateTo(0.45f, tween(140)); dim.animateTo(1f, tween(420)) }
 
@@ -138,6 +138,22 @@ fun HauntedTile(
                 },
             contentAlignment = Alignment.Center,
         ) {
+            // A soft wake behind the flying ghost: two fading copies a moment behind it, so the run reads as one smooth sweep.
+            if (trip != null && running && avatar) for ((lag, a) in TRAIL) {
+                Box(
+                    Modifier
+                        .graphicsLayer {
+                            val now = if (started) clock.floatValue.toInt() else 0
+                            val po = GhostTravel.pose(trip.path, (now - lag).coerceAtLeast(0), trip.cols)
+                            translationX = (po.x - slotCol) * trip.cellW.toPx(); translationY = (po.y + po.bobCells - slotRow) * trip.cellH.toPx()
+                            rotationZ = po.bankDeg
+                            val fade = if (now < lag || now >= GhostTravel.MS) 0f else GhostTravel.morph(now, trip.fresh)
+                            alpha = a * fade * dim.value
+                        }
+                        .size(PlateSize),
+                    contentAlignment = Alignment.Center,
+                ) { IconToGhost(icon, 1f, iconSize = 34.dp, box = PlateSize, original = original) }
+            }
             Box(
                 Modifier
                     .graphicsLayer {
@@ -162,6 +178,9 @@ fun HauntedTile(
     }
 }
 
+
+/** The wake behind a flying ghost: how far behind each copy is (ms) and how strong it is. */
+private val TRAIL = listOf(110 to 0.14f, 55 to 0.28f)
 
 /** Where the flying ghost is (page cells), read by the other icons so they step aside. Page -1 means nobody is flying. */
 class GhostField {

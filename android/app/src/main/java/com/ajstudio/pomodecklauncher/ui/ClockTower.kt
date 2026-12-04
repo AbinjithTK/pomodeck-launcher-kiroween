@@ -110,8 +110,8 @@ fun ClockTower(
             drawScene(t, ms, zone, marks, if (animate) Tower.lamp(marks, ms, t) else 0.35f, animate)
         }
         androidx.compose.foundation.layout.Column(Modifier.offset(x = w * (Shape.ART_W + 0.03f), y = h * 0.18f)) {
-            Text(digital, style = PomoText.Display, color = Color(0xFFE8EAED), maxLines = 1)
-            if (line != null) Text(line, color = if (focusing) Glow.copy(alpha = 0.9f) else TextMuted, maxLines = 1, style = PomoText.Small)
+            HauntedText(digital, PomoText.Display, Color(0xFFE8EAED), time, animate, marks, seed = 0, colonBlink = true)
+            if (line != null) HauntedText(line, PomoText.Small, if (focusing) Glow.copy(alpha = 0.9f) else TextMuted, time, animate, marks, seed = 7)
         }
     }
 }
@@ -311,4 +311,102 @@ private fun DrawScope.fogBank(cx: Float, cy: Float, halfW: Float, halfH: Float, 
 private fun lerpC(a: Color, b: Color, f: Float): Color {
     val k = f.coerceIn(0f, 1f)
     return Color(a.red + (b.red - a.red) * k, a.green + (b.green - a.green) * k, a.blue + (b.blue - a.blue) * k, 1f)
+}
+
+
+private val GlitchBlue = Color(0xFF3C82E6)
+
+/**
+ * Text that lives with the tower. It breathes with the tower lamp, the colon blinks with the seconds, and every few
+ * seconds a short glitch splits it into green and blue, nudges it sideways and tears a thin slice out of line, like a
+ * failing sign. Everything moves in the draw phase, so nothing recomposes while it runs. With [animate] off it is plain text.
+ */
+@Composable
+private fun HauntedText(
+    text: String, style: androidx.compose.ui.text.TextStyle, color: Color, time: androidx.compose.runtime.State<Float>,
+    animate: Boolean, marks: TowerMarks, seed: Int, colonBlink: Boolean = false,
+) {
+    if (!animate) { Text(text, style = style, color = color, maxLines = 1); return }
+    fun lamp() = Tower.lamp(marks, System.currentTimeMillis(), time.value)
+    Box {
+        // A soft green halo that brightens when the lamp does.
+        Text(
+            text, maxLines = 1, color = Glow.copy(alpha = 0.55f),
+            style = style.copy(shadow = androidx.compose.ui.graphics.Shadow(Glow, Offset.Zero, 22f)),
+            modifier = Modifier.graphicsLayer { alpha = (lamp() * 0.45f).coerceIn(0f, 0.4f) },
+        )
+        // The colour split, only during a glitch.
+        Text(text, style = style, color = Glow, maxLines = 1, modifier = Modifier.graphicsLayer {
+            val g = TextGlitch.at(time.value, seed); alpha = g.amount * 0.85f; translationX = -g.split * density
+        })
+        Text(text, style = style, color = GlitchBlue, maxLines = 1, modifier = Modifier.graphicsLayer {
+            val g = TextGlitch.at(time.value, seed); alpha = g.amount * 0.75f; translationX = g.split * density; translationY = g.split * 0.3f * density
+        })
+        // The text itself: dims a touch with the lamp and blinks out for a frame during the worst glitches.
+        val main = Modifier.graphicsLayer {
+            val g = TextGlitch.at(time.value, seed)
+            alpha = (0.84f + 0.16f * lamp().coerceIn(0f, 1f)) * (1f - g.drop)
+            translationX = g.jitter * density
+        }
+        val colon = text.indexOf(':')
+        if (colonBlink && colon > 0) {
+            androidx.compose.foundation.layout.Row(main) {
+                Text(text.substring(0, colon), style = style, color = color, maxLines = 1)
+                Text(":", style = style, color = color, maxLines = 1, modifier = Modifier.graphicsLayer {
+                    time.value // redraw with the scene clock
+                    val s = (System.currentTimeMillis() % 1000L) / 1000f
+                    alpha = 0.3f + 0.7f * (0.5f + 0.5f * cos(2f * PI.toFloat() * s))
+                })
+                Text(text.substring(colon + 1), style = style, color = color, maxLines = 1)
+            }
+        } else Text(text, style = style, color = color, maxLines = 1, modifier = main)
+        // A thin slice torn sideways.
+        Text(text, style = style, color = color, maxLines = 1, modifier = Modifier.graphicsLayer {
+            val g = TextGlitch.at(time.value, seed)
+            alpha = if (g.tear == 0f) 0f else 1f
+            translationX = g.tear * density
+            clip = true
+            shape = androidx.compose.foundation.shape.GenericShape { size, _ ->
+                addRect(androidx.compose.ui.geometry.Rect(0f, size.height * g.sliceTop, size.width, size.height * (g.sliceTop + g.sliceH)))
+            }
+        })
+    }
+}
+
+/** When and how hard the clock text glitches. Pure timing from the scene clock, so it is the same every run. */
+private object TextGlitch {
+    data class G(val amount: Float, val split: Float, val jitter: Float, val tear: Float, val sliceTop: Float, val sliceH: Float, val drop: Float)
+    private val NONE = G(0f, 0f, 0f, 0f, 0f, 0f, 0f)
+    private const val WINDOW = 4.2f   // s: at most one burst in each window
+    private const val BURST = 0.34f   // s
+
+    private fun hash(a: Int, b: Int): Float {
+        var x = a * 374761393 + b * 668265263
+        x = (x xor (x ushr 13)) * 1274126177
+        return ((x xor (x ushr 16)) and 0xFFFFFF) / 16777215f
+    }
+
+    fun at(t: Float, seed: Int): G {
+        val shifted = t + seed * 1.37f
+        val win = floor(shifted / WINDOW).toInt()
+        val h = hash(win, seed)
+        if (h > 0.7f) return NONE
+        val start = hash(win, seed + 31) * (WINDOW - BURST)
+        val local = shifted - win * WINDOW - start
+        if (local < 0f || local > BURST) return NONE
+        val frame = floor(local * 30f).toInt()
+        val f = hash(win * 64 + frame, seed + 5)
+        val env = sin(PI.toFloat() * local / BURST)
+        val amount = (0.45f + 0.55f * f) * env
+        val tearing = f > 0.55f
+        return G(
+            amount = amount,
+            split = 1.2f + 3.2f * f * env,
+            jitter = (f - 0.5f) * 4f * env,
+            tear = if (tearing) (hash(frame, win) - 0.5f) * 14f else 0f,
+            sliceTop = hash(frame + 3, win) * 0.7f,
+            sliceH = 0.12f + 0.2f * hash(frame + 9, win),
+            drop = if (f > 0.9f) 0.7f else 0f,
+        )
+    }
 }
