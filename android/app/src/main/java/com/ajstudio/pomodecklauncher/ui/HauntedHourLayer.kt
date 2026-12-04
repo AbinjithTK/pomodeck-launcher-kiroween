@@ -120,6 +120,8 @@ fun HauntedGhosts(
 
 private val GhostBox = 56.dp
 private val NameH = 18.dp
+/** Wide enough for the name under the ghost, so it is never cut. */
+private val GhostW = 92.dp
 
 @Composable
 private fun Ghost(
@@ -135,9 +137,9 @@ private fun Ghost(
     // The bank angle follows a smoothed velocity: it is averaged over the last moments, so it never snaps.
     Box(
         Modifier
-            .size(GhostBox, GhostBox + NameH)
+            .size(GhostW, GhostBox + NameH)
             .graphicsLayer {
-                val w = GhostBox.toPx(); val h = (GhostBox + NameH).toPx()
+                val w = GhostW.toPx(); val h = (GhostBox + NameH).toPx()
                 clip = false
                 if (still) {
                     val cell = GhostWander.stillCells(salt, slot.intValue, count)[index]
@@ -182,7 +184,7 @@ private fun Ghost(
 private fun GhostName(label: String, seed: Int, time: State<Float>, modifier: Modifier) {
     val style = PomoText.Small.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     val name = TileText.clean(label)
-    Box(modifier.requiredWidth(76.dp).heightIn(min = NameH), contentAlignment = Alignment.TopCenter) {
+    Box(modifier.width(GhostW).heightIn(min = NameH), contentAlignment = Alignment.TopCenter) {
         Text(name, style = style, color = NameGreen, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer {
             val g = TextGlitch.at(time.value, seed, 0f); alpha = g.amount * 0.9f; translationX = -g.split * 1.3f * density
         })
@@ -218,7 +220,7 @@ fun HauntedAtmosphere(time: State<Float>, intensity: () -> Float, still: Boolean
             val cx = if (still) w * (0.15f + 0.2f * i) else ((t * speed + i * 370f) % travel) - w * 0.3f
             val cy = h * (0.52f + 0.09f * i) + (if (still) 0f else sin(t * 0.35f + i) * 22f)
             val rx = w * (0.55f + 0.08f * (i % 3)); val ry = h * 0.07f
-            val a = (0.20f + 0.04f * i) * k
+            val a = (0.11f + 0.025f * i) * k
             drawOval(Brush.radialGradient(listOf(Color(0xFFA9B4C6).copy(alpha = a), Color.Transparent), Offset(cx, cy), rx),
                 Offset(cx - rx, cy - ry), Size(rx * 2, ry * 2))
         }
